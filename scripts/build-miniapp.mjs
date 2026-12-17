@@ -1,7 +1,7 @@
 import {build} from 'esbuild';
 import {readFile,mkdir,writeFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
-const r=await build({entryPoints:['frontend/app.jsx'],bundle:true,platform:'browser',format:'iife',target:['es2020','safari15'],minify:true,legalComments:'inline',define:{'process.env.NODE_ENV':'"production"'},write:false});
+const r=await build({entryPoints:['frontend/app.jsx'],bundle:true,platform:'browser',format:'iife',target:['es2020','safari15'],minify:true,charset:'utf8',legalComments:'inline',define:{'process.env.NODE_ENV':'"production"'},write:false});
 const js=r.outputFiles[0].text;
 const css=await readFile('frontend/style.css','utf8');
 const version=createHash('sha256').update(js).update(css).digest('hex').slice(0,16);
