@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.0-beta.12
+
+- Turnstile 采用官方静态脚本及隐式渲染，使用每次响应独立 CSP nonce，恢复仅来源域的 Referrer。
+- 新增同域加载诊断页，分别测试官方测试 Site Key 与实际 Site Key，不提交验证 Token、不修改用户状态。
+- 保留 Mini App、浏览器签名验证和真实 Siteverify 校验。
+
+
 ## 1.0.0-beta.11
 
 - 新增系统浏览器 Turnstile 验证入口，5 分钟有效签名凭据绑定用户和一次性挑战，不传递 Telegram initData 到外部浏览器。

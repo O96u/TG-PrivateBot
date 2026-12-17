@@ -5,6 +5,7 @@ import {verifyTurnstile} from './security/turnstile.js';
 import {rate,challenge,claimAttempt,approve,trustedState,DAY} from './security/store.js';
 import {evidence,duplicateAd,normalizeText} from './security/antispam.js';
 import {verifyPage} from './pages/verify.js';
+import {turnstileDiagnostics} from './pages/turnstile-test.js';
 import {readBrowserTicket,browserLink} from './security/browser-ticket.js';
 import {sendTurnstilePrompt} from './security/verification-prompt.js';
 import {promptPicture,pictureCallback} from './security/picture.js';
@@ -111,7 +112,7 @@ export default {
       const supplied=request.headers.get('X-Telegram-Bot-Api-Secret-Token');
       if(!supplied||(env.ENV_BOT_SECRET&&supplied!==env.ENV_BOT_SECRET))return response('Forbidden',403);
     }
-    if(!['/endpoint','/verify','/panel','/registerWebhook','/unRegisterWebhook'].includes(path))return response('Not found',404);
+    if(!['/endpoint','/verify','/panel','/turnstile-test','/registerWebhook','/unRegisterWebhook'].includes(path))return response('Not found',404);
     if(!ready(env))return response('Not configured',503);
     try{
       if(path==='/registerWebhook'||path==='/unRegisterWebhook'){
@@ -122,6 +123,7 @@ export default {
       }
       if(path==='/endpoint'){const secret=await webhookSecret(env);if(!secret||request.headers.get('X-Telegram-Bot-Api-Secret-Token')!==secret)return response('Forbidden',403);}
       env=await runtimeEnv(env);
+      if(path==='/turnstile-test')return request.method==='GET'?turnstileDiagnostics(env,request):response('Method not allowed',405);
       if(path==='/panel')return await panelPage(request,env);
       if(path==='/verify'){
         const cfg=await settings(env);if(!cfg.turnstile||!cfg.turnstileAvailable)return response('Verification unavailable',503);
