@@ -25,7 +25,7 @@ async function hold(env,uid,m,reason){
 async function adminMessage(env,m,admin){
   const cmd=(m.text||'').trim();
   if(await consumeAdminInput(env,m,admin))return;
-  if(['/start','/settings','/help'].includes(cmd))return menu(env,admin);
+  if(/^\/(start|settings|help)(?:@\w+)?(?:\s.*)?$/s.test(cmd))return menu(env,admin);
   if(cmd==='/delivery'){const rows=await env.TG_BOT_DB.prepare("SELECT id,status,attempts FROM bot_updates WHERE status IN ('dead','review') ORDER BY id DESC LIMIT 15").all();return send(env,admin,rows.results.map(r=>r.id+' '+r.status+' '+r.attempts).join('\n')||'无异常任务。');}
   if(cmd==='/spam'){
     const rows=await env.TG_BOT_DB.prepare("SELECT id,uid,reason FROM bot_hold WHERE status='held' ORDER BY id DESC LIMIT 15").all();
@@ -39,7 +39,7 @@ async function adminMessage(env,m,admin){
     const row=await env.TG_BOT_DB.prepare("SELECT COUNT(*) n FROM bot_hold WHERE status='held'").first();
     return send(env,admin,'待审核：'+row.n);
   }
-  if(!m.reply_to_message||cmd==='/start')return send(env,admin,'引用用户消息回复或 /block /unblock /checkblock /trust /untrust /reset /info。\n/spam 拦截箱；/release ID 补发；/discard ID 丢弃；/stats 统计。');
+  if(!m.reply_to_message)return menu(env,admin);
   const uid=await getMap(env,m.reply_to_message.message_id);
   if(!uid)return send(env,admin,'未找到用户映射。');
   if(cmd==='/block'||cmd==='/unblock'){await setBlock(env,uid,cmd==='/block');return send(env,admin,'已更新拉黑状态。');}

@@ -6,8 +6,9 @@ export function turnstileRequested(env){return !!(env.TURNSTILE_SITE_KEY||env.TU
 async function get(env,k){return (await env.TG_BOT_DB.prepare('SELECT v FROM bot_settings WHERE k=?').bind(k).first())?.v;}
 export async function runtimeEnv(env){
   const origin=env.ENV_PUBLIC_URL||await get(env,'runtime_origin');
-  const site=env.TURNSTILE_SITE_KEY||await get(env,'turnstile_site');
-  const saved=env.TURNSTILE_SECRET_KEY?null:await get(env,'turnstile_secret');
+  const envPair=!!(env.TURNSTILE_SITE_KEY||env.TURNSTILE_SECRET_KEY);
+  const site=envPair?env.TURNSTILE_SITE_KEY:await get(env,'turnstile_site');
+  const saved=envPair?null:await get(env,'turnstile_secret');
   let secret=env.TURNSTILE_SECRET_KEY||'';if(saved){try{secret=await unseal(env,saved);}catch{}}
   return Object.assign(Object.create(env),{ENV_PUBLIC_URL:origin||'',TURNSTILE_SITE_KEY:site||'',TURNSTILE_SECRET_KEY:secret});
 }

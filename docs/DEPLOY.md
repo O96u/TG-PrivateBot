@@ -125,3 +125,7 @@ npx wrangler deploy --config wrangler.local.toml
 ## 更新
 
 下载对应新版本的 Worker，先阅读更新日志和数据库变更说明。备份 D1 后再更新；不要重复创建或清空正在使用的数据库。GitHub Release 自动构建不等于自动部署到 Cloudflare；只有主动连接 Workers Builds 后，所选分支提交才会触发部署。keep_vars 保留控制台变量，D1 绑定和 Cron 由 Wrangler 配置管理。
+
+### Turnstile 故障排查
+
+验证页会显示 Cloudflare 客户端错误码。110200 表示当前主机名未获授权，200500 表示 iframe 加载失败，请检查网络或代理。环境变量任一存在时整组优先，避免与 D1 密钥混用。若确实无法使用 Turnstile，管理员可主动切换图片验证，访客不能自行降级。保存成功不代表实际验证成功。
