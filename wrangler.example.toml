@@ -5,3 +5,5 @@ compatibility_date = "2026-12-17"
 binding = "TG_BOT_DB"
 database_name = "YOUR_EXISTING_DATABASE_NAME"
 database_id = "YOUR_EXISTING_DATABASE_ID"
+[triggers]
+crons = ["0 3 * * *"]
