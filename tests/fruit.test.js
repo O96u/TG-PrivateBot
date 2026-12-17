@@ -1,0 +1,3 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {fruitPNG,question,names} from '../src/security/fruit.js';import {inflateSync} from 'node:zlib';
+test('all fruit illustrations are valid raster PNG',()=>{for(let i=0;i<names.length;i++){const b=Buffer.from(fruitPNG(i));assert.equal(b.readUInt32BE(0),0x89504e47);const n=b.readUInt32BE(33);assert.equal(b.toString('ascii',37,41),'IDAT');assert.equal(inflateSync(b.subarray(41,41+n)).length,220*961);}});
+test('questions contain unique options and answer',()=>{for(let i=0;i<50;i++){const q=question();assert.equal(new Set(q.options).size,4);assert.ok(q.options.includes(q.target));}});

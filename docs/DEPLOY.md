@@ -50,9 +50,8 @@ TG-PrivateBot 运行在 Cloudflare Workers + D1，无需额外 VPS、Docker 或 
 | TURNSTILE_SITE_KEY | Text | 否 | Turnstile Site Key |
 | TURNSTILE_SECRET_KEY | Secret | 否 | Turnstile Secret Key |
 | ENV_PUBLIC_URL | Text | 否 | HTTPS 根地址；默认由经过鉴权的注册请求确定并保存 |
-| ENABLE_CAS | Text | 否 | true 默认开启 CAS，也可在 Telegram 菜单独立切换 |
 
-D1 绑定 TG_BOT_DB 必须存在。只填写两个必填变量即可使用基础双向聊天；首次仍需完成一次有鉴权的 Webhook 注册，不允许匿名注册。两个 Turnstile Key 都不填写时默认关闭；任一 Key 存在时默认要求验证，配置不完整不会自动放行未验证访客，管理员可以明确关闭。配置完整后可在管理菜单切换。关闭验证不会关闭黑名单、内容检测、观察期与限流。不要公开真实密钥。
+D1 绑定 TG_BOT_DB 必须存在。只填写两个必填变量即可使用基础双向聊天；首次仍需完成一次有鉴权的 Webhook 注册，不允许匿名注册。未配置 Turnstile 时默认使用内置图片题；完整配置后自动优先 Turnstile，部分配置时不静默降级。管理员可选择图片验证或关闭。图片题 5 分钟有效，每 5 分钟最多 3 次出题，验证通过有效 30 天。关闭验证不会关闭黑名单、内容检测与限流。不要公开真实密钥。
 
 ## 5. 部署 Worker
 
@@ -106,9 +105,9 @@ npx wrangler deploy --config wrangler.local.toml
 ## 7. 验收
 
 - 管理员私聊 Bot 发送 /start，确认管理菜单出现。
-- 使用另一个 Telegram 账号发送 /start，未开启验证时直接发送测试消息；开启时先完成 Mini App 人机验证。
+- 使用另一个 Telegram 账号发送 /start，默认先完成图片验证；配置 Turnstile 时先完成 Mini App 验证，随后重新发送测试消息。
 - 管理员引用转发内容回复，测试访客是否收到；继续测试图片、文件及拉黑。
-- 使用新访客发送外链，管理员通过 /spam 查看，使用 /release ID 或 /discard ID 审核。
+- 使用访客发送明显广告，管理员通过 /spam 查看，使用 /release ID 或 /discard ID 审核。
 - 测试非法 Webhook 请求被拒绝，以及过期验证链接、重复验证、错误身份无法通过。
 - 检查 Worker 日志、D1 状态和 /delivery 异常记录；确认 Cron 正常运行。
 - 验收通过后才切换生产 Bot。备份原部署配置及数据库，不删除旧 Worker；回滚时重新注册旧 Webhook。

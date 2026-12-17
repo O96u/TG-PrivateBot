@@ -3,8 +3,9 @@ import {isBlocked,setBlock,getMap} from './database.js';
 import {verifyInitData} from './security/init-data.js';
 import {verifyTurnstile} from './security/turnstile.js';
 import {rate,challenge,claimAttempt,approve,trustedState,DAY} from './security/store.js';
-import {hasExternalLink,casListed,evidence,duplicateAd} from './security/antispam.js';
+import {evidence,duplicateAd} from './security/antispam.js';
 import {verifyPage} from './pages/verify.js';
+import {promptPicture,pictureCallback} from './security/picture.js';
 import {enqueue,drain} from './queue.js';
 import {settings,menu,callback} from './admin-menu.js';
 import {deliverOnce} from './delivery.js';
@@ -57,7 +58,7 @@ async function adminMessage(env,m,admin){
     return send(env,admin,'已信任。');
   }
   if(cmd==='/untrust'||cmd==='/reset'){
-    await env.TG_BOT_DB.batch([env.TG_BOT_DB.prepare('UPDATE bot_users SET trusted=0,verified_until=0 WHERE uid=?').bind(uid),env.TG_BOT_DB.prepare('DELETE FROM bot_challenges WHERE uid=?').bind(uid)]);
+    await env.TG_BOT_DB.batch([env.TG_BOT_DB.prepare('UPDATE bot_users SET trusted=0,verified_until=0 WHERE uid=?').bind(uid),env.TG_BOT_DB.prepare('DELETE FROM bot_challenges WHERE uid=?').bind(uid),env.TG_BOT_DB.prepare('DELETE FROM bot_settings WHERE k=?').bind('picture:'+uid)]);
     return send(env,admin,'已要求重新验证。');
   }
   if(cmd==='/info'){const s=await trustedState(env,uid);return send(env,admin,'UID: '+uid+'\n信任: '+!!s?.trusted+'\n验证有效: '+(Number(s?.verified_until)>Date.now()));}
@@ -70,7 +71,7 @@ async function guest(env,m,uid){
   await env.TG_BOT_DB.prepare('INSERT OR IGNORE INTO bot_users(uid,verified_until,first_verified) VALUES(?,0,?)').bind(uid,Date.now()).run();
   const s=await trustedState(env,uid);
   const cfg=await settings(env);
-  if(!s?.trusted && cfg.cas && await casListed(env,uid)){await hold(env,uid,m,'cas');return;}
+  if(!s?.trusted && cfg.mode==='picture' && !(Number(s?.verified_until)>Date.now()))return promptPicture(env,uid);
   if(!s?.trusted && cfg.turnstile && !(Number(s?.verified_until)>Date.now())){
     if(!cfg.turnstileAvailable){if(await rate(env,'prompt:'+uid,2,60000))await send(env,uid,'安全验证暂不可用，请稍后再试。');return;}
     if(!await rate(env,'prompt:'+uid,2,60000))return;
@@ -78,8 +79,8 @@ async function guest(env,m,uid){
     const url=new URL('/verify',env.ENV_PUBLIC_URL);url.searchParams.set('nonce',c.nonce);
     return send(env,uid,'请先完成安全验证，之后重新发送你的消息。',{reply_markup:{inline_keyboard:[[{text:'开始安全验证',web_app:{url:url.href}}]]}});
   }
-  if(m.text==='/start')return send(env,uid,cfg.turnstile?'验证已通过，请发送消息。':'欢迎，请发送消息与管理员联系。');
-  if(!s?.trusted){const e=evidence(m);const repeated=await duplicateAd(env,uid,m);if((cfg.probation && Date.now()-s.first_verified<DAY && e.link)||e.promotion||repeated){await hold(env,uid,m,'content_risk');return;}}
+  if(m.text==='/start')return send(env,uid,cfg.mode!=='off'?'验证已通过，请发送消息。':'欢迎，请发送消息与管理员联系。');
+  if(!s?.trusted){const e=evidence(m);const repeated=await duplicateAd(env,uid,m);if(e.promotion||repeated){await hold(env,uid,m,'content_risk');return;}}
   if(!s.introduced){
     await deliverOnce(env,'profile:'+uid,'sendMessage',{chat_id:String(env.ENV_ADMIN_UID),text:'新用户资料\n昵称：'+[m.from.first_name,m.from.last_name].filter(Boolean).join(' ')+'\nUID：'+uid,reply_markup:{inline_keyboard:[[{text:'拉黑',callback_data:'block:'+uid},{text:'信任',callback_data:'trust:'+uid}]]}},uid,null);
     await env.TG_BOT_DB.prepare('UPDATE bot_users SET introduced=1 WHERE uid=?').bind(uid).run();
@@ -88,21 +89,21 @@ async function guest(env,m,uid){
 }
 async function processUpdate(env,update){
   const admin=String(env.ENV_ADMIN_UID);
-  if(update.callback_query){const q=update.callback_query;if(String(q.from?.id)===admin&&String(q.message?.chat?.id)===admin)await callback(env,q);return;}
+  if(update.callback_query){const q=update.callback_query;if(String(q.from?.id)===admin&&String(q.message?.chat?.id)===admin)await callback(env,q);else if(String(q.data||'').startsWith('pic:'))await pictureCallback(env,q,(await settings(env)).mode);return;}
   const m=update.message||update.edited_message;
   if(m?.chat?.type!=='private'||!m.from||m.from.is_bot||String(m.from.id)!==String(m.chat.id))return;
   const uid=String(m.from.id);
   if(update.edited_message){
     if(uid===admin||await isBlocked(env,uid))return;
     const map=await env.TG_BOT_DB.prepare('SELECT admin_msg_id FROM bot_map WHERE user_id=? AND source_msg_id=?').bind(uid,m.message_id).all();
-    if(evidence(m).link||evidence(m).promotion){
+    if(evidence(m).promotion){
       await hold(env,uid,m,'edited_risk');
       for(const row of map.results){try{await telegram(env,'deleteMessage',{chat_id:admin,message_id:Number(row.admin_msg_id)});}catch{}}
       return;
     }
     const s=await trustedState(env,uid);
     const cfg=await settings(env);
-    if(map.results.length&&(!cfg.turnstile||s?.trusted||Number(s?.verified_until)>Date.now()))await deliver(env,uid,m.message_id,'edit:'+update.update_id);
+    if(map.results.length&&(cfg.mode==='off'||s?.trusted||Number(s?.verified_until)>Date.now()))await deliver(env,uid,m.message_id,'edit:'+update.update_id);
     return;
   }
   if(uid===admin)await adminMessage(env,m,admin);else await guest(env,m,uid);
@@ -159,7 +160,7 @@ export default {
       env.TG_BOT_DB.prepare("DELETE FROM bot_updates WHERE status='done' AND created<?").bind(now-7*DAY),
       env.TG_BOT_DB.prepare('DELETE FROM bot_challenges WHERE expires<?').bind(now),
       env.TG_BOT_DB.prepare('DELETE FROM bot_rate WHERE bucket<?').bind(Math.floor((now-2*DAY)/60000)),
-      env.TG_BOT_DB.prepare('DELETE FROM bot_cas WHERE expires<?').bind(now),
+      env.TG_BOT_DB.prepare("DELETE FROM bot_settings WHERE k LIKE 'picture:%' AND json_valid(v) AND json_extract(v,'$.expires')<?").bind(now),
       env.TG_BOT_DB.prepare('DELETE FROM bot_hold WHERE created<?').bind(now-30*DAY),
       env.TG_BOT_DB.prepare('DELETE FROM bot_fingerprints WHERE seen<?').bind(now-2*DAY),
       env.TG_BOT_DB.prepare("DELETE FROM bot_delivery WHERE status='done' AND created<?").bind(now-30*DAY)
