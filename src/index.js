@@ -5,6 +5,8 @@ import {verifyTurnstile} from './security/turnstile.js';
 import {rate,challenge,claimAttempt,approve,trustedState,DAY} from './security/store.js';
 import {evidence,duplicateAd,normalizeText} from './security/antispam.js';
 import {verifyPage} from './pages/verify.js';
+import {readBrowserTicket,browserLink} from './security/browser-ticket.js';
+import {sendTurnstilePrompt} from './security/verification-prompt.js';
 import {promptPicture,pictureCallback} from './security/picture.js';
 import {enqueue,drain} from './queue.js';
 import {settings,menu,callback,consumeAdminInput,rememberUser,moderate,verificationUntil} from './admin-menu.js';
@@ -66,11 +68,7 @@ async function guest(env,m,uid){
   const cfg=await settings(env);
   if(!s?.trusted && cfg.mode==='picture' && !(Number(s?.verified_until)>Date.now()))return promptPicture(env,uid);
   if(!s?.trusted && cfg.turnstile && !(Number(s?.verified_until)>Date.now())){
-    if(!cfg.turnstileAvailable){if(await rate(env,'prompt:'+uid,2,60000))await send(env,uid,'安全验证暂不可用，请稍后再试。');return;}
-    if(!await rate(env,'prompt:'+uid,2,60000))return;
-    const c=await challenge(env,uid);
-    const url=new URL('/verify',env.ENV_PUBLIC_URL);url.searchParams.set('nonce',c.nonce);
-    return send(env,uid,'请先完成安全验证，之后重新发送你的消息。',{reply_markup:{inline_keyboard:[[{text:'开始安全验证',web_app:{url:url.href}}]]}});
+    return sendTurnstilePrompt(env,uid,cfg);
   }
   if(m.text==='/start')return send(env,uid,cfg.mode!=='off'?'验证已通过，请发送消息。':'欢迎，请发送消息与管理员联系。');
   if(!s?.trusted&&cfg.ad){const e=evidence(m);const repeated=await duplicateAd(env,uid,m);if(e.promotion||repeated||cfg.keywords.some(k=>normalizeText(k)&&e.norm.includes(normalizeText(k)))){await hold(env,uid,m,'content_risk');return;}}
@@ -130,8 +128,15 @@ export default {
         if(request.method==='GET')return verifyPage(env,url.searchParams.get('nonce')||'');
         if(request.method!=='POST')return response('Method not allowed',405);
         if(!await rate(env,'verify-ip:'+(request.headers.get('CF-Connecting-IP')||'unknown'),30,60000))return response('Too many requests',429);
-        const {initData,nonce,token}=await request.json();
-        const uid=await verifyInitData(initData,env.ENV_BOT_TOKEN);
+        const {initData,nonce,token,ticket,action}=await request.json();
+        if(action==='browser-ticket'){
+          const uid=await verifyInitData(initData,env.ENV_BOT_TOKEN);
+          if(!uid||typeof nonce!=='string'||!/^[a-f0-9]{32}$/.test(nonce)||await isBlocked(env,uid))return response('Forbidden',403);
+          const row=await env.TG_BOT_DB.prepare('SELECT nonce,expires FROM bot_challenges WHERE uid=? AND nonce=? AND expires>? AND attempts<5').bind(uid,nonce,Date.now()).first();
+          if(!row)return response('Invalid challenge',403);
+          return Response.json({url:await browserLink(env,uid,row)},{headers:{'Cache-Control':'no-store','Referrer-Policy':'no-referrer'}});
+        }
+        const uid=ticket?await readBrowserTicket(env,ticket,nonce):await verifyInitData(initData,env.ENV_BOT_TOKEN);
         if(!uid||typeof nonce!=='string'||!/^[a-f0-9]{32}$/.test(nonce)||await isBlocked(env,uid))return response('Forbidden',403);
         if(!await claimAttempt(env,uid,nonce))return response('Invalid challenge',403);
         if(!await verifyTurnstile(env,token,nonce))return response('Verification failed',403);
