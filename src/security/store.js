@@ -1,6 +1,6 @@
 export const DAY=86400000;
 export async function rate(env,key,limit,windowMs,now=Date.now()) {
-  const bucket=Math.floor(now/windowMs);
+  const bucket=Math.floor(now/windowMs)*windowMs;
   const row=await env.TG_BOT_DB.prepare('INSERT INTO bot_rate(k,bucket,n) VALUES(?,?,1) ON CONFLICT(k,bucket) DO UPDATE SET n=n+1 WHERE n<? RETURNING n').bind(key,bucket,limit).first();
   return !!row;
 }

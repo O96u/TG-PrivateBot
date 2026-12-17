@@ -58,5 +58,7 @@ jobs:
           flags=()
           if [[ "$version" == *-* ]]; then
             flags+=(--prerelease)
+          else
+            flags+=(--latest)
           fi
-          gh release create "$tag" worker.js 0001_initial.sql SHA256SUMS LICENSE --target "$GITHUB_SHA" --title "$tag" --notes-file CHANGELOG.md "${flags[@]}"
+          gh release create "$tag" worker.js 0001_initial.sql SHA256SUMS LICENSE --target "$GITHUB_SHA" --title "$tag" --generate-notes "${flags[@]}"

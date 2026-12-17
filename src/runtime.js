@@ -1,6 +1,6 @@
 import {telegram} from './telegram.js';
 import {unseal} from './security/secrets.js';
-export function ready(env){return !!(env.ENV_BOT_TOKEN&&/^\d+$/.test(String(env.ENV_ADMIN_UID||''))&&env.TG_BOT_DB);}
+export function ready(env){return !!(env.ENV_BOT_TOKEN&&/^[1-9]\d{0,19}$/.test(String(env.ENV_ADMIN_UID||''))&&env.TG_BOT_DB);}
 export function turnstileAvailable(env){try{return !!(env.TURNSTILE_SITE_KEY&&env.TURNSTILE_SECRET_KEY&&new URL(env.ENV_PUBLIC_URL).protocol==='https:');}catch{return false;}}
 export function turnstileRequested(env){return !!(env.TURNSTILE_SITE_KEY||env.TURNSTILE_SECRET_KEY);}
 async function get(env,k){return (await env.TG_BOT_DB.prepare('SELECT v FROM bot_settings WHERE k=?').bind(k).first())?.v;}
@@ -27,6 +27,9 @@ export async function webhookSecret(env,create=false){
 export function authorized(env,request){
   const header=request.headers.get('Authorization')||'';
   return header==='Bearer '+(env.ENV_CONTROL_TOKEN||env.ENV_BOT_TOKEN);
+}
+export async function setDefaultPanel(env,origin){
+  await telegram(env,'setChatMenuButton',{menu_button:{type:'web_app',text:'个人面板',web_app:{url:new URL('/panel',origin).href}}});
 }
 export async function register(env,request){
   const u=new URL(env.ENV_PUBLIC_URL||request.url);

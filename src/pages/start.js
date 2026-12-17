@@ -1,4 +1,4 @@
-import {ready,authorized,register,webhookSecret,runtimeEnv,turnstileAvailable} from '../runtime.js';
+import {ready,authorized,register,webhookSecret,runtimeEnv,turnstileAvailable,setDefaultPanel} from '../runtime.js';
 import {telegram} from '../telegram.js';
 import {initializeDatabase,databaseReady} from '../schema.js';
 import {seal} from '../security/secrets.js';
@@ -45,6 +45,7 @@ export async function startPage(request,env){
     }else{steps.push('✓ 已存在注册，无需重复注册');}
     // Recover runtime origin if registration already existed.
     await env.TG_BOT_DB.prepare("INSERT INTO bot_settings(k,v) VALUES('runtime_origin',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v").bind(u.origin).run();
+    try{await setDefaultPanel(env,u.origin);steps.push('✓ 默认个人面板已设置');}catch{steps.push('○ 默认菜单设置失败，可在聊天发送 /start 重试');}
     return json({message:'初始化完成。请返回 Telegram 发送 /start 测试。',steps});
   }catch(e){console.error('Initialization failed',e?.name||'Error');return json({message:'初始化失败，请检查 D1 绑定、Bot Token 和 Worker 日志。',steps},500);}
 }

@@ -20,10 +20,10 @@ export async function panelPage(request,env){
  const needsVerification=!admin&&!s?.blocked&&!s?.trusted&&c.mode!=='off'&&!(Number(s?.verified_until)>Date.now());
  if(!needsVerification){
    if(body.action!=='status')return json({},403);
-   return json({admin,needsVerification:false,message:admin?'管理员 · 已登录':s?.blocked?'当前无法联系管理员':c.mode==='off'?'可以正常发送消息。':'已通过验证，可以正常发送消息。'});
+   return json({admin,blocked:!!s?.blocked,needsVerification:false,message:admin?'管理员 · 已登录':s?.blocked?'当前无法联系管理员':c.mode==='off'?'可以正常发送消息。':'已通过验证，可以正常发送消息。'});
  }
  // A signed Mini App user may open the panel before sending any chat message.
- if(!s){await env.TG_BOT_DB.prepare('INSERT OR IGNORE INTO bot_users(uid,verified_until,first_verified) VALUES(?,0,?)').bind(uid,Date.now()).run();s=await trustedState(env,uid);if(s?.blocked)return json({admin:false,needsVerification:false,message:'当前无法联系管理员'});}
+ if(!s){await env.TG_BOT_DB.prepare('INSERT OR IGNORE INTO bot_users(uid,verified_until,first_verified) VALUES(?,0,?)').bind(uid,Date.now()).run();s=await trustedState(env,uid);if(s?.blocked)return json({admin:false,blocked:true,needsVerification:false,message:'当前无法联系管理员'});}
  if(c.mode==='turnstile'){
    if(body.action!=='status')return json({},403);
    if(!c.turnstileAvailable)return json({admin:false,needsVerification:true,message:'安全验证暂不可用，请联系管理员。'});

@@ -1,67 +1,176 @@
 # TG-PrivateBot
 
-基于 Cloudflare Workers 和 D1 的 Telegram 双向私聊机器人。将机器人作为公开联系方式，陌生人无需知道管理员的私人账号即可发起咨询；管理员在机器人私聊中引用消息回复。通过身份验证、反垃圾检测和人工审核减少广告骚扰。
-
-[下载发布版本](https://github.com/O96u/TG-PrivateBot/releases) · [部署教程](docs/DEPLOY.md) · [更新日志](CHANGELOG.md) · [MIT License](LICENSE)
-
-> 当前为 Beta 预发布版本，尚未完成真实 Telegram、D1 和 Turnstile 联调。建议先使用测试机器人及空白数据库。
-
-## 功能
-
-- 双向私聊：访客消息转发给管理员，管理员引用回复；首次联系显示用户资料卡。
-- 人机验证：默认内置随机水果图片题；配置 Turnstile 后自动优先使用强验证，也可手动关闭。验证有效期默认 30 天，可在系统设置调整。
-- 防骚扰：黑名单、消息限流、广告文字归一化、跨账号重复广告检测、编辑消息复查。
-- 拦截箱：查看可疑消息摘要、手动放行或丢弃，默认保留 30 天。
-- 管理中心：用户列表与搜索、黑名单、信任名单、拦截箱审核、验证方式与有效期、广告开关及关键词。菜单原地更新。
-- 可靠性：D1 持久化入站队列、去重、投递记录、429 有限重试及异常审核。
-
-## 一键部署
+基于 Cloudflare Workers + D1 的轻量 Telegram 双向私聊机器人。将机器人作为公开联系方式，访客可以直接来信，管理员在 Telegram 内引用回复，不必公开私人账号。
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/O96u/TG-PrivateBot)
 
-支持 Cloudflare Workers Builds 连接 GitHub，自动配置 D1 绑定、Cron 并执行数据库迁移。首次部署后仅需设置 Bot Token 和管理员 UID，然后在浏览器打开 Worker 地址的 /start，输入管理凭据并点击初始化。无需执行命令。Turnstile 可选。请使用自己的仓库分支（Fork）进行持续部署，先在测试 Bot 验收。
+[下载发布版本](https://github.com/O96u/TG-PrivateBot/releases) · [问题反馈](https://github.com/O96u/TG-PrivateBot/issues) · [MIT License](LICENSE)
+
+## 功能特点
+
+- **双向私聊**：支持文字、图片、文件等 Telegram 可转发消息；首次来信附用户资料，管理员引用回复。
+- **人机验证**：未配置 Turnstile 时使用内置随机水果图片题；完整配置后自动优先 Turnstile，也可手动关闭。
+- **个人面板**：Telegram Mini App 内直接验证、查看状态和来信礼仪；首次发送消息也可触发验证。
+- **防广告**：黑名单、信任名单、消息限流、广告关键词、重复推广检测、编辑消息复查及人工审核。
+- **管理中心**：用户搜索、拉黑、信任、重置验证、拦截箱及系统设置。
+- **轻量部署**：一个 Worker、一个 D1，无需 VPS、Docker 或独立 Pages；前端已打包。
 
 ## 快速部署
 
-1. 在 [BotFather](https://t.me/BotFather) 创建机器人，获取 Token；准备管理员 Telegram 数字 UID。
-2. 创建 Cloudflare Worker、全新 D1 数据库；需要人机验证时再创建 Turnstile。
-3. 从 Releases 下载 worker.js 和 0001_initial.sql，将 SQL 导入 D1，并将数据库绑定为 TG_BOT_DB。
-4. 将 Worker 源码替换为 worker.js；配置环境变量和 Secrets；添加每分钟 Cron（* * * * *）。
-5. 部署后打开 Worker HTTPS 地址的 /start 页面，输入 Bot Token（或已配置的独立管理密钥），点击初始化；管理员随后在 Telegram 私聊发送 /start。
+### 1. 准备
 
-详细的配置字段、控制台部署、Wrangler 部署、注册命令及验收流程见 [完整部署教程](docs/DEPLOY.md)。
+通过 [@BotFather](https://t.me/BotFather) 的 /newbot 创建机器人，保存 Bot Token，并准备管理员自己的 Telegram 数字 UID（不是用户名）。使用测试机器人或独立 D1 进行首次验收。
 
-## 管理命令
+### 2. 部署 Worker
+
+**方式 A：GitHub 自动部署（推荐）**
+
+Fork 本仓库，在 Cloudflare Workers & Pages 连接自己的仓库，或点击上方 Deploy to Cloudflare。
+
+| 配置项 | 值 |
+| --- | --- |
+| 应用名称 | tg-privatebot |
+| 根目录 | 仓库根目录 |
+| 生产分支 | main |
+| 构建命令 | npm run build |
+| 部署命令 | npm run deploy |
+| 预览构建 | 建议关闭 |
+| Cloudflare Access | 关闭，Webhook 与小程序必须公开可达 |
+
+仓库的 Wrangler 配置包含 D1 绑定及每分钟 Cron。首次部署可自动创建 D1，部署命令随后执行迁移；使用已有 D1 时请确认实际绑定指向原库。自动创建失败时，手动创建并绑定数据库，或使用下方本地配置方式。确保 Worker 的 workers.dev HTTPS 地址或自定义域名已启用。
+
+**方式 B：控制台手动部署**
+
+1. 从 [Releases](https://github.com/O96u/TG-PrivateBot/releases) 下载 worker.js 和 0001_initial.sql。
+2. 创建 Worker，将 worker.js 上传或完整复制至编辑器并部署。
+3. 创建 D1，添加名为 TG_BOT_DB 的绑定；初始化网页会创建缺失表，也可先执行 SQL。
+4. 添加 Cron 触发器：* * * * *，用于补偿消息队列与过期数据清理。
+
+### 3. 设置变量
+
+在 Worker 的「设置 → 变量和密钥」添加：
+
+| 名称 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| ENV_BOT_TOKEN | Secret | 是 | BotFather 提供的 Token |
+| ENV_ADMIN_UID | Text | 是 | 管理员数字 UID |
+| ENV_BOT_SECRET | Secret | 否 | 自定义 Webhook 密钥；默认随机生成 |
+| ENV_CONTROL_TOKEN | Secret | 否 | 独立管理密钥；默认使用 Bot Token |
+| ENV_PUBLIC_URL | Text | 否 | Worker HTTPS 根地址；默认初始化时保存 |
+| TURNSTILE_SITE_KEY | Text | 否 | Turnstile Site Key |
+| TURNSTILE_SECRET_KEY | Secret | 否 | Turnstile Secret Key |
+
+D1 绑定 TG_BOT_DB 必须存在。除 Bot Token 和管理员 UID 外，其他环境变量均可留空。不要将真实密钥提交到仓库。
+
+### 4. 初始化机器人
+
+打开自己的 Worker HTTPS 地址（根路径会跳转至 /start）。
+
+1. 输入 Bot Token；如果配置了 ENV_CONTROL_TOKEN，则输入独立管理密钥。
+2. 点击「检查运行状态」，确认 D1 与 Telegram API 正常。
+3. 点击「初始化 / 注册 Webhook」，自动创建缺失表、生成 Webhook 密钥并注册；已有其他 Webhook 时须确认切换。
+4. 回到 Telegram，管理员发送 /start，使用另一账号完成验证并测试双向聊天。
+
+只需首次初始化一次。一般升级无需重新注册或清空 D1；更换域名或 Token 时须重新检查注册状态。若菜单未出现，发送 /start 即可重新设置。
+
+## 人机验证
+
+自动模式为默认配置：未填写 Turnstile 密钥使用内置图片题，填写完整后优先使用 Turnstile。密钥配置不完整时不会自动放行。管理员可在「系统设置 → 人机验证」切换自动、图片或关闭模式；默认有效期 30 天，可调整为 7、90、365 天或长期有效。
+
+访客有两种入口，均使用相同验证状态：
+
+| 入口 | 行为 |
+| --- | --- |
+| 聊天底部个人面板 | 打开直接验证，成功后原地显示状态 |
+| 首次发送消息 | 机器人提供验证按钮，通过后小程序自动关闭 |
+
+验证前只暂存第一条来信，最长 15 分钟。通过后重新经过广告检测并自动投递；可疑消息进入拦截箱。额外发送的未验证消息不保证保留，过期后请重新发送。未验证消息不直接转发。
+
+### 配置 Turnstile（可选）
+
+在 Cloudflare Turnstile 创建 Managed 小组件，将 Worker 的实际主机名加入 Hostname Management，例如 example.workers.dev（不包含协议或路径）。
+
+在 Worker 的 /start 网页输入管理凭据，保存 Site Key 和 Secret Key；也可通过环境变量配置。环境变量整组优先，网页保存的 Secret 使用 Bot Token 派生密钥加密。更换 Token 后需重新保存网页密钥。
+
+Turnstile 只在 Telegram Mini App 内完成正式验证；后端校验 Telegram 签名、一次性挑战以及 Siteverify 返回的 hostname、action 和 cdata。没有浏览器备用验证。内置图片验证仅提供基础防护，无法保证拦截高级自动化。
+
+## 使用说明
+
+管理员发送 /start 打开管理中心。引用访客消息或其资料卡发送文字或媒体，即可回复对应用户。
+
+| 菜单 | 功能 |
+| --- | --- |
+| 用户管理 | 用户列表、搜索、详情、黑名单、信任名单 |
+| 拦截箱 | 查看疑似广告、放行、丢弃、拉黑 |
+| 系统设置 | 验证模式、有效期、Turnstile 配置、广告开关和关键词 |
+| 使用帮助 | 查看常用指令 |
+
+<details>
+<summary>管理员快捷命令</summary>
 
 | 命令 | 用途 |
 | --- | --- |
-| /start、/settings、/help | 管理菜单 |
-| 引用用户消息回复 | 双向聊天 |
-| /block、/unblock、/checkblock | 引用消息管理黑名单 |
-| /trust、/untrust、/reset、/info | 引用消息管理信任和验证状态 |
-| /spam | 查看拦截记录 |
-| /release ID、/discard ID | 放行或丢弃 |
-| /stats | 待审核统计 |
-| /delivery | 查看异常投递任务 |
+| /start、/settings、/help | 管理中心 |
+| /block、/unblock、/checkblock | 引用消息操作黑名单 |
+| /trust、/untrust、/reset、/info | 引用消息管理信任、验证和用户信息 |
+| /spam、/stats | 拦截记录和数量 |
+| /release ID、/discard ID | 放行或丢弃拦截消息 |
+| /delivery | 查看异常消息或审核投递 |
+
+</details>
+
+## 常见问题
+
+| 问题 | 处理方法 |
+| --- | --- |
+| 机器人没有回复 | 检查 /start 网页的 Webhook、D1、变量、公开 HTTPS 地址及 Cron；查看 /delivery |
+| Turnstile 110200 | 在 /start 检查实际 Site Key 和验证域名，到对应小组件授权主机名 |
+| Turnstile 加载失败 | 检查客户端访问 challenges.cloudflare.com；使用 /turnstile-test 和 /turnstile-test?key=configured 对比测试 |
+| 验证过期或次数用完 | 重新打开小程序；等待当前挑战过期，或由管理员重置验证 |
+| 配置保存但未生效 | 检查是否存在优先级更高的环境变量；确认选择自动验证 |
+| 返回聊天无响应 | 使用 Telegram 小程序顶部关闭按钮 |
+| 403 / 503 | 检查管理凭据、签名身份或必填变量与 D1 绑定 |
+
+诊断页仅检查组件加载，不提交验证 Token，也不改变用户状态。如果 Turnstile 无法使用，管理员可以在系统设置主动切换图片验证。
+
+## 更新与开发
+
+更新前备份 D1，保留原有绑定、变量和 Webhook。GitHub Release 并不等于已部署 Cloudflare；已连接 Workers Builds 的仓库会按其配置自动部署。部署后迁移失败时检查实际 Worker 版本和数据库状态，必要时回滚。
+
+<details>
+<summary>本地开发与 Wrangler 部署</summary>
+
+需要 Node.js 22+。克隆仓库后：
+
+~~~bash
+npm install
+npm run check
+npm test
+npm run build
+~~~
+
+产物为 dist/worker.js，包含 React、Telegram SDK 和 Turnstile 前端资源。
+
+复制 wrangler.example.toml 为 wrangler.local.toml，填写自己的 Worker 名称及 D1 名称、ID。不要提交本地配置。
+
+~~~bash
+npx wrangler login
+npx wrangler d1 migrations apply TG_BOT_DB --remote --config wrangler.local.toml
+npx wrangler deploy --config wrangler.local.toml
+~~~
+
+变量和机密在控制台设置，或使用 wrangler secret put。首次完成后在 /start 初始化。
+
+main 分支通过 CI 检查、测试及构建后，自动发布 package.json 中尚未发布的版本。Release 包含 Worker、初始化 SQL、校验和及许可证。PR 仅检查和构建。
+
+</details>
 
 ## 隐私与限制
 
-真实 Token、管理员 UID、域名、数据库 ID 等配置不提交到仓库。D1 保存用户标识、消息映射、安全状态、待处理消息及拦截摘要。管理员可以读取访客发给机器人的内容，访客不会因此获得管理员私人账号。此服务不是端到端加密聊天。
+D1 存储用户标识、验证状态、消息映射、待处理消息及拦截摘要；成功处理的队列正文会清空，拦截摘要默认保留 30 天。管理员可读取访客发送给机器人的内容；这不是端到端加密聊天。不要公开 Bot Token、管理密钥或原始请求数据。
 
-验证不能保证完全阻止自动化骚扰；风险规则可能误拦。开启验证时，验证前的消息需要重新发送；原消息删除或不可转发时可能无法补发。Telegram API 无严格 exactly-once 保证，结果不确定的投递需要人工核对；编辑撤回受 Telegram 限制。
-
-## 开发
-
-需要 Node.js 22+。执行 npm install、npm run check、npm test、npm run build。构建产物为 dist/worker.js。main 分支的 CI 通过后，若 package.json 版本尚未发布，将自动创建对应 GitHub Release；带预发布后缀的版本标记为 Pre-release。PR 仅测试和构建，不发布。
+广告规则可能误判；被拦截消息可人工审核。原消息删除或不可转发时可能无法补发。Telegram API 不提供严格的 exactly-once 投递保证，结果不确定时进入人工核对，而非盲目重试。图片验证不等同于强人机识别。正式使用前请在自己的 Telegram 客户端测试验证、聊天、审核、拉黑及回复。
 
 ## 许可证
 
-[MIT](LICENSE)。
-
-### Mini App 前端
-
-使用 React、@twa-dev/sdk 和 @marsidev/react-turnstile，esbuild 将浏览器资源嵌入 Worker 构建产物。无需另建 Pages 或配置前端域名。Site Key 在运行时读取，Secret 只保留在服务端。诊断页 /turnstile-test 使用同一套组件。
-
-Turnstile 验证仅在 Telegram Mini App 内进行。遇到 110200，请在 /start 检查实际生效 Site Key 和验证域名，并在对应小组件授权域名。
-
-未验证访客打开个人面板时直接显示 Turnstile 或内置图片题，验证通过后原地更新状态，无需再次获取验证入口。
+[MIT](LICENSE)

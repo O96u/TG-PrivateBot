@@ -28,7 +28,7 @@ export async function pictureCallback(env,q,cfg){
  const correct=outcome==='correct';
  await ack(correct?'验证成功':'答案错误');
  await telegram(env,'editMessageReplyMarkup',{chat_id:uid,message_id:q.message.message_id,reply_markup:{inline_keyboard:[]}}).catch(()=>{});
- if(correct)return telegram(env,'sendMessage',{chat_id:uid,text:'✅ 验证成功，请重新发送你的消息。'});
+ if(correct)return telegram(env,'sendMessage',{chat_id:uid,text:'✅ 验证成功，现在可以正常聊天。'});
  await telegram(env,'sendMessage',{chat_id:uid,text:'答案错误，请重新发送消息获取下一题（每 5 分钟最多 3 次出题）。'});
 }
 
