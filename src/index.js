@@ -9,6 +9,8 @@ import {enqueue,drain} from './queue.js';
 import {settings,menu,callback} from './admin-menu.js';
 import {deliverOnce} from './delivery.js';
 import {ready,runtimeEnv,webhookSecret,authorized,register} from './runtime.js';
+import {startPage} from './pages/start.js';
+import {initializeDatabase} from './schema.js';
 const response=(body,status=200)=>new Response(body,{status,headers:{'Cache-Control':'no-store'}});
 const send=(env,chat_id,text,extra={})=>telegram(env,'sendMessage',{chat_id,text,...extra});
 
@@ -108,6 +110,8 @@ async function processUpdate(env,update){
 export default {
   async fetch(request,env,ctx){
     const url=new URL(request.url),path=url.pathname;
+    if(path==='/start')return startPage(request,env);
+    if(path==='/'&&request.method==='GET')return Response.redirect(new URL('/start',url),302);
     if(path==='/endpoint'){
       if(request.method!=='POST')return response('Method not allowed',405);
       const supplied=request.headers.get('X-Telegram-Bot-Api-Secret-Token');
@@ -116,6 +120,12 @@ export default {
     if(!['/endpoint','/verify','/registerWebhook','/unRegisterWebhook'].includes(path))return response('Not found',404);
     if(!ready(env))return response('Not configured',503);
     try{
+      if(path==='/registerWebhook'||path==='/unRegisterWebhook'){
+        if(request.method!=='POST')return response('Method not allowed',405);
+        if(!authorized(env,request))return response('Forbidden',403);
+        if(path==='/registerWebhook'){await initializeDatabase(env);await register(env,request);}else await telegram(env,'deleteWebhook',{drop_pending_updates:false});
+        return response('OK');
+      }
       if(path==='/endpoint'){const secret=await webhookSecret(env);if(!secret||request.headers.get('X-Telegram-Bot-Api-Secret-Token')!==secret)return response('Forbidden',403);}
       env=await runtimeEnv(env);
       if(path==='/verify'){
@@ -130,12 +140,6 @@ export default {
         if(!await verifyTurnstile(env,token,nonce))return response('Verification failed',403);
         if(!await approve(env,uid,nonce))return response('Expired challenge',403);
         try{await send(env,uid,'安全验证通过，请发送消息。');}catch{}
-        return response('OK');
-      }
-      if(path!=='/endpoint'){
-        if(request.method!=='POST')return response('Method not allowed',405);
-        if(!authorized(env,request))return response('Forbidden',403);
-        if(path==='/registerWebhook')await register(env,request);else await telegram(env,'deleteWebhook',{drop_pending_updates:false});
         return response('OK');
       }
       const update=await request.json();

@@ -33,7 +33,7 @@ TG-PrivateBot 运行在 Cloudflare Workers + D1，无需额外 VPS、Docker 或 
 
 ### 手动部署所需 Worker 和 D1
 
-在 Cloudflare 控制台创建 Worker，并启用其 HTTPS 地址。创建全新的 D1 数据库。打开数据库控制台执行 Release 内的 0001_initial.sql（源码对应 migrations/0001_initial.sql），然后在 Worker 的绑定设置添加 D1 绑定，变量名必须为 TG_BOT_DB。
+在 Cloudflare 控制台创建 Worker，并启用其 HTTPS 地址。创建全新的 D1 数据库。在 Worker 的绑定设置添加 D1 绑定（网页初始化可以创建数据表；也可手动执行 0001_initial.sql），变量名必须为 TG_BOT_DB。
 
 ## 3. 创建 Turnstile（可选）
 
@@ -89,26 +89,19 @@ npx wrangler deploy --config wrangler.local.toml
 
 在控制台配置所有环境变量及 Secrets，或者分别使用 npx wrangler secret put NAME --config wrangler.local.toml 设置机密。确认 Cron 和 D1 绑定正确。不要将真实配置写入公开仓库。
 
-## 6. 注册 Webhook
+## 6. 浏览器初始化（无需命令行）
 
-使用 Bash（将域名替换成自己的；未设置 ENV_CONTROL_TOKEN 时输入 Bot Token，否则输入管理密钥，不回显）：
+确认 Worker 的 workers.dev 地址或自定义域名已启用。打开自己的 Worker HTTPS 地址后加 /start（根路径也会跳转到此页面）。
 
-```bash
-read -rs -p 'Bot token or control token: ' CONTROL_TOKEN; echo
-curl --fail-with-body -X POST 'https://YOUR-WORKER-HOST/registerWebhook' \
-  -H "Authorization: Bearer $CONTROL_TOKEN"
-unset CONTROL_TOKEN
-```
+1. 输入 Bot Token；如果设置了 ENV_CONTROL_TOKEN，则输入独立管理密钥。
+2. 点击「检查运行状态」查看 D1、Telegram API 和 Webhook 状态。
+3. 点击「初始化 / 注册 Webhook」。程序会创建缺失的数据表、生成并保存随机 Webhook 密钥，并注册当前 HTTPS 地址。
+4. 如果 Bot 已绑定其他地址，页面会要求确认是否切换。已有正常注册不会重复创建。
+5. 返回 Telegram，给机器人发送 /start，完成实际收发验收。
 
-PowerShell 7：
+初始化页面无需额外环境变量。凭据通过 HTTPS 请求头提交，不存储于浏览器，不写入 URL。所有检查和修改操作均要求鉴权。注意：状态检查不能代替实际收发测试。
 
-```powershell
-$token = Read-Host "Bot token or control token" -MaskInput
-Invoke-RestMethod -Method Post -Uri "https://YOUR-WORKER-HOST/registerWebhook" -Headers @{Authorization="Bearer $token"}
-Remove-Variable token
-```
-
-返回 OK 表示注册接口成功。Telegram 每个 Bot 只能有一个 Webhook，切换已有 Bot 会替换旧地址，因此应先使用测试 Bot。注销时使用同样的 POST 和 Authorization 请求 /unRegisterWebhook。不要直接在浏览器打开管理接口。
+高级用户仍可使用 POST /registerWebhook 和 POST /unRegisterWebhook，Authorization 头为 Bearer 加管理凭据。请勿在公开渠道发送凭据。
 
 ## 7. 验收
 

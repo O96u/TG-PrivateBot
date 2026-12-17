@@ -1,0 +1,39 @@
+import {ready,authorized,register,webhookSecret} from '../runtime.js';
+import {telegram} from '../telegram.js';
+import {initializeDatabase,databaseReady} from '../schema.js';
+const headers={'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Content-Security-Policy':"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'"};
+const json=(data,status=200)=>Response.json(data,{status,headers});
+const html='<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>TG-PrivateBot 初始化</title><style>*{box-sizing:border-box}body{font:16px system-ui;background:#f5f7fa;color:#202937;margin:0;padding:24px}main{max-width:480px;margin:40px auto;background:white;border:1px solid #e1e5eb;border-radius:16px;padding:28px}h1{font-size:25px;margin:0 0 8px}p{line-height:1.65;color:#526074}label{display:block;margin:20px 0 8px}input,button{width:100%;font:inherit;padding:12px;border-radius:8px;border:1px solid #cbd5e1}button{margin-top:12px;background:#2563eb;color:white;border:0;cursor:pointer}button.secondary{background:#e9eef5;color:#24354b}button:disabled{opacity:.5}pre{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.7;background:#f5f7fa;padding:14px;border-radius:8px;font:14px system-ui}small{color:#64748b}</style></head><body><main><h1>TG-PrivateBot</h1><p>机器人初始化与运行状态。首次部署只需配置 Bot Token、管理员 UID 和 D1 绑定。</p><label for="credential">管理凭据</label><input id="credential" type="password" autocomplete="off" spellcheck="false" placeholder="Bot Token 或独立管理密钥"><button id="check" class="secondary">检查运行状态</button><button id="init">初始化 / 注册 Webhook</button><pre id="result" role="status" aria-live="polite">请先输入管理凭据。</pre><small>凭据仅通过 HTTPS 请求头发送，不保存到浏览器。若已有其他 Webhook，初始化前会要求确认切换。</small></main><script>const credential=document.getElementById("credential"),result=document.getElementById("result"),buttons=[document.getElementById("check"),document.getElementById("init")];async function run(action,replace=false){if(!credential.value.trim()){result.textContent="请输入管理凭据";return}buttons.forEach(b=>b.disabled=true);result.textContent="正在检查…";try{const r=await fetch("/start",{method:"POST",headers:{"Authorization":"Bearer "+credential.value.trim(),"Content-Type":"application/json"},body:JSON.stringify({action,replace})});const data=await r.json();result.textContent=data.message+(data.steps?"\n\n"+data.steps.join("\n"):"");if(data.confirm&&confirm("此 Bot 已绑定其他 Webhook，确认切换到当前 Worker？")){await run("initialize",true);return}if(r.ok&&action==="initialize")credential.value=""}catch{result.textContent="请求失败，请检查 Worker 地址及日志。"}finally{buttons.forEach(b=>b.disabled=false)}}buttons[0].onclick=()=>run("status");buttons[1].onclick=()=>run("initialize");</script></body></html>';
+export async function startPage(request,env){
+  if(request.method==='GET')return new Response(html,{headers:{...headers,'Content-Type':'text/html; charset=utf-8'}});
+  if(request.method!=='POST')return json({message:'仅支持 GET 和 POST'},405);
+  if(!env.ENV_BOT_TOKEN||!authorized(env,request))return json({message:'管理凭据不正确，或 Bot Token 尚未配置。'},403);
+  if(!ready(env))return json({message:'请检查管理员 UID 与 TG_BOT_DB 绑定。'},503);
+  let body;try{body=await request.json();}catch{return json({message:'请求格式错误'},400);}
+  if(!['status','initialize'].includes(body?.action))return json({message:'操作无效'},400);
+  const steps=['✓ Bot Token 已配置','✓ 管理员 UID 已配置'];
+  try{
+    const u=new URL(env.ENV_PUBLIC_URL||request.url);
+    if(u.protocol!=='https:')return json({message:'请使用 HTTPS Worker 地址。'},400);
+    const target=new URL('/endpoint',u.origin).href;
+    const initialized=await databaseReady(env);
+    steps.push(initialized?'✓ D1 数据表已初始化':'○ D1 尚未初始化');
+    const bot=await telegram(env,'getMe',{});
+    steps.push('✓ Telegram Bot API 正常：@'+(bot.username||'unknown'));
+    const info=await telegram(env,'getWebhookInfo',{});
+    const same=info.url===target;
+    steps.push(same?'✓ Webhook 地址正确':info.url?'○ 已绑定其他 Webhook':'○ 尚未注册 Webhook');
+    const secret=initialized?await webhookSecret(env):null;
+    const healthy=initialized&&same&&!!secret&&!info.last_error_message;
+    if(body.action==='status')return json({message:healthy?'配置检查通过，请在 Telegram 发送 /start 实测。':'尚未完全就绪，请执行初始化或检查日志。',steps});
+    if(info.url&&!same&&body.replace!==true)return json({message:'检测到其他 Webhook，需要确认切换。',steps,confirm:true},409);
+    if(!initialized){await initializeDatabase(env);steps.push('✓ D1 初始化完成');}
+    // Do not replace a known-good registration on repeated visits.
+    if(!same||!secret||info.last_error_message){
+      await register(env,request);steps.push('✓ Webhook 注册成功');
+    }else{steps.push('✓ 已存在注册，无需重复注册');}
+    // Recover runtime origin if registration already existed.
+    await env.TG_BOT_DB.prepare("INSERT INTO bot_settings(k,v) VALUES('runtime_origin',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v").bind(u.origin).run();
+    return json({message:'初始化完成。请返回 Telegram 发送 /start 测试。',steps});
+  }catch(e){console.error('Initialization failed',e?.name||'Error');return json({message:'初始化失败，请检查 D1 绑定、Bot Token 和 Worker 日志。',steps},500);}
+}

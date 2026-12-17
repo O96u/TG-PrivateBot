@@ -19,7 +19,7 @@
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/O96u/TG-PrivateBot)
 
-支持 Cloudflare Workers Builds 连接 GitHub，自动配置 D1 绑定、Cron 并执行数据库迁移。首次部署后仅需设置 Bot Token 和管理员 UID，再进行一次有鉴权的 Webhook 注册。Turnstile 可选。请使用自己的仓库分支（Fork）进行持续部署，先在测试 Bot 验收。
+支持 Cloudflare Workers Builds 连接 GitHub，自动配置 D1 绑定、Cron 并执行数据库迁移。首次部署后仅需设置 Bot Token 和管理员 UID，然后在浏览器打开 Worker 地址的 /start，输入管理凭据并点击初始化。无需执行命令。Turnstile 可选。请使用自己的仓库分支（Fork）进行持续部署，先在测试 Bot 验收。
 
 ## 快速部署
 
@@ -27,7 +27,7 @@
 2. 创建 Cloudflare Worker、全新 D1 数据库；需要人机验证时再创建 Turnstile。
 3. 从 Releases 下载 worker.js 和 0001_initial.sql，将 SQL 导入 D1，并将数据库绑定为 TG_BOT_DB。
 4. 将 Worker 源码替换为 worker.js；配置环境变量和 Secrets；添加每分钟 Cron（* * * * *）。
-5. 部署后通过带 Bearer Token 的 POST /registerWebhook 注册 Webhook（默认使用 Bot Token，若配置管理密钥则使用管理密钥），管理员私聊发送 /start。
+5. 部署后打开 Worker HTTPS 地址的 /start 页面，输入 Bot Token（或已配置的独立管理密钥），点击初始化；管理员随后在 Telegram 私聊发送 /start。
 
 详细的配置字段、控制台部署、Wrangler 部署、注册命令及验收流程见 [完整部署教程](docs/DEPLOY.md)。
 
