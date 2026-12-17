@@ -7,3 +7,6 @@ database_name = "YOUR_DATABASE_NAME"
 database_id = "YOUR_DATABASE_ID"
 [triggers]
 crons = ["* * * * *"]
+
+[build]
+command = "npm run build:miniapp"

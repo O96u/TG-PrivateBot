@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.0-beta.13
+
+- 重构验证页、个人面板与诊断页为共享 React 前端，使用 @twa-dev/sdk 和 @marsidev/react-turnstile。
+- esbuild 打包同域版本化资源并嵌入单一 Worker；保留原部署方式。
+- CSP 使用官方来源白名单，保留服务端 Telegram 签名、nonce、hostname、action、cdata 及浏览器票据校验。
+- 保留来信礼仪、GitHub 链接、内置图片验证和个人面板入口。
+
+
 ## 1.0.0-beta.12
 
 - Turnstile 采用官方静态脚本及隐式渲染，使用每次响应独立 CSP nonce，恢复仅来源域的 Referrer。

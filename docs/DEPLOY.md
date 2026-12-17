@@ -132,7 +132,7 @@ npx wrangler deploy --config wrangler.local.toml
 
 聊天中发送 /start 会安装个人面板菜单按钮。面板仅显示当前账号状态，管理员入口需要服务端 Telegram 身份验证。验证弹窗和个人面板均展示来信礼仪及项目链接。若 Telegram SDK 或 Cloudflare 脚本无法联网，验证页会显示对应阶段的超时提示，不会跳过验证。
 
-Mini App 使用本地轻量桥接读取 Telegram 签名启动参数，无需加载 telegram.org SDK。Turnstile 仍必须由客户端直接访问 challenges.cloudflare.com；若网络无法访问，管理员可切换图片验证，不自动放行。部分客户端的原生关闭和展开操作可能不支持，使用 Telegram 自带关闭按钮即可。
+Mini App 使用打包到同域 JS 的 @twa-dev/sdk 读取 Telegram 签名启动参数，无需运行时加载 telegram.org SDK。Turnstile 仍必须由客户端直接访问 challenges.cloudflare.com；若网络无法访问，管理员可切换图片验证，不自动放行。部分客户端的原生关闭和展开操作可能不支持，使用 Telegram 自带关闭按钮即可。
 
 ### 外部浏览器备用验证
 
@@ -140,4 +140,8 @@ Mini App 使用本地轻量桥接读取 Telegram 签名启动参数，无需加�
 
 ### 同域加载诊断
 
-访问 Worker 的 /turnstile-test 测试官方测试 Site Key，再访问 /turnstile-test?key=configured 测试实际 Site Key。诊断页不提交 Token，不改变机器人验证状态。若官方测试 Key 可加载但实际 Key 失败，检查小组件配置和允许主机名；若二者都失败，检查浏览器网络、CSP 或资源拦截。诊断页使用官方静态 api.js 和 nonce CSP，与正式验证页相同。
+访问 Worker 的 /turnstile-test 测试官方测试 Site Key，再访问 /turnstile-test?key=configured 测试实际 Site Key。诊断页不提交 Token，不改变机器人验证状态。若官方测试 Key 可加载但实际 Key 失败，检查小组件配置和允许主机名；若二者都失败，检查浏览器网络、CSP 或资源拦截。诊断页与正式验证页共用 React Turnstile 组件及来源白名单 CSP。
+
+### React Mini App 构建
+
+依赖安装后执行 npm run build，自动生成前端资源并嵌入 dist/worker.js。Wrangler 自定义构建步骤也会生成前端资源，原有 GitHub 构建和部署命令不变；npm test 会先生成前端资源。无需配置 Pages 或静态资源绑定。前端使用运行时 Site Key，保持现有数据库、API 和验证挑战不变。

@@ -10,3 +10,6 @@ dist/
 
 # local Wrangler overrides
 wrangler.local.*
+
+# generated browser bundle
+src/generated/

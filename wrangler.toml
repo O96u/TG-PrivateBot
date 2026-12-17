@@ -12,3 +12,6 @@ migrations_dir = "migrations"
 
 [triggers]
 crons = ["* * * * *"]
+
+[build]
+command = "npm run build:miniapp"

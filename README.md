@@ -57,3 +57,7 @@
 ## 许可证
 
 [MIT](LICENSE)。
+
+### Mini App 前端
+
+使用 React、@twa-dev/sdk 和 @marsidev/react-turnstile，esbuild 将浏览器资源嵌入 Worker 构建产物。无需另建 Pages 或配置前端域名。Site Key 在运行时读取，Secret 只保留在服务端。诊断页 /turnstile-test 使用同一套组件。

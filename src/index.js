@@ -5,6 +5,7 @@ import {verifyTurnstile} from './security/turnstile.js';
 import {rate,challenge,claimAttempt,approve,trustedState,DAY} from './security/store.js';
 import {evidence,duplicateAd,normalizeText} from './security/antispam.js';
 import {verifyPage} from './pages/verify.js';
+import {miniappAsset} from './pages/miniapp.js';
 import {turnstileDiagnostics} from './pages/turnstile-test.js';
 import {readBrowserTicket,browserLink} from './security/browser-ticket.js';
 import {sendTurnstilePrompt} from './security/verification-prompt.js';
@@ -105,6 +106,7 @@ async function processUpdate(env,update){
 export default {
   async fetch(request,env,ctx){
     const url=new URL(request.url),path=url.pathname;
+    if(path.startsWith('/miniapp/'))return miniappAsset(request);
     if(path==='/start')return startPage(request,env);
     if(path==='/'&&request.method==='GET')return Response.redirect(new URL('/start',url),302);
     if(path==='/endpoint'){
