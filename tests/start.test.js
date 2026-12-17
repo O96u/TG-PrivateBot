@@ -3,3 +3,5 @@ test('public setup page does not expose credentials',async()=>{const r=await wor
 test('unauthorized setup cannot touch database',async()=>{const r=await worker.fetch(new Request('https://example.com/start',{method:'POST',body:JSON.stringify({action:'initialize'})}),{ENV_BOT_TOKEN:'test',ENV_ADMIN_UID:'123',TG_BOT_DB:{prepare(){throw Error('unexpected');}}});assert.equal(r.status,403);});
 test('root redirects to setup',async()=>assert.equal((await worker.fetch(new Request('https://example.com/'),{})).headers.get('Location'),'https://example.com/start'));
 test('initial schema matches migration',()=>assert.deepEqual(initialSchema,readFileSync(new URL('../migrations/0001_initial.sql',import.meta.url),'utf8').split(';').map(x=>x.trim()).filter(Boolean)));
+
+test('rendered browser script parses as JavaScript',async()=>{const r=await worker.fetch(new Request('https://example.com/start'),{});const html=await r.text();const script=html.match(/<script>([\s\S]*?)<\/script>/)[1];assert.doesNotThrow(()=>new Function(script));});
