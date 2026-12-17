@@ -1,0 +1,1 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {normalizeText,evidence} from '../src/security/antispam.js';test('normalization',()=>assert.equal(normalizeText('兼\u200b职·刷 单'),'兼职刷单'));test('promotion',()=>assert.equal(evidence({text:'兼 职 刷 单'}).promotion,true));test('normal text',()=>assert.equal(evidence({text:'你好，想咨询问题'}).promotion,false));
