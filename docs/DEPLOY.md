@@ -9,7 +9,29 @@ TG-PrivateBot 运行在 Cloudflare Workers + D1，无需额外 VPS、Docker 或 
 - 获取管理员自己的数字 Telegram UID（不要使用用户名）。可使用测试机器人收到 /start 后从 Telegram 更新对象的 message.from.id 确认；不要将 Token 或原始更新公开。
 - 准备 Worker HTTPS 地址，例如自己的 workers.dev 地址。
 
-## 2. 创建 Worker 和 D1
+## 2. 选择部署方式
+
+### GitHub 自动部署（推荐）
+
+通过 [Deploy to Cloudflare](https://deploy.workers.cloudflare.com/?url=https://github.com/O96u/TG-PrivateBot) 或在 Cloudflare Workers & Pages 创建应用、连接 GitHub 仓库。建议公开项目的使用者先 Fork 到自己的账户。
+
+| 字段 | 值 |
+| --- | --- |
+| 项目名称 | tg-privatebot（可自行修改） |
+| 根目录 | 仓库根目录 |
+| 构建命令 | npm run build |
+| 部署命令 | npm run deploy |
+| 生产分支 | main（建议先在测试环境验证） |
+| 预览构建 | 关闭 |
+| Cloudflare Access | 关闭（Telegram Webhook 和验证页必须可访问） |
+
+仓库自带 wrangler.toml，不包含任何账户专属资源 ID 或真实配置。Wrangler 4.45+ 支持自动创建 D1，并在后续部署中复用已有绑定。部署脚本先部署 Worker 以确保首次数据库资源已创建，再通过绑定名执行 D1 migrations；Cron 也由配置自动设置。首次部署完成前不要注册 Webhook；后续仅允许向后兼容的增量数据库迁移，以避免 Worker 更新和数据库迁移之间出现不兼容窗口。构建服务必须有 Workers 与 D1 所需权限。若 D1 迁移失败，部署任务会失败，但 Worker 版本可能已更新，需检查数据库和 Worker 版本后重试或回滚。
+
+如果使用已有 D1 而非自动创建的新库，请先确认 Cloudflare 部署设置明确指向目标数据库；如不能保证绑定正确，改用下文的本地 Wrangler 配置。不要在公开仓库添加真实 ID。
+
+首次成功后跳至第 3 步创建 Turnstile 并配置变量，再执行第 6 步注册 Webhook。不要在尚未验收的生产机器人上启用持续部署。
+
+### 手动部署所需 Worker 和 D1
 
 在 Cloudflare 控制台创建 Worker，并启用其 HTTPS 地址。创建全新的 D1 数据库。打开数据库控制台执行 Release 内的 0001_initial.sql（源码对应 migrations/0001_initial.sql），然后在 Worker 的绑定设置添加 D1 绑定，变量名必须为 TG_BOT_DB。
 
@@ -34,7 +56,7 @@ TG-PrivateBot 运行在 Cloudflare Workers + D1，无需额外 VPS、Docker 或 
 
 ## 5. 部署 Worker
 
-### 方案 A：Cloudflare 控制台（推荐）
+### 方案 A：Cloudflare 控制台（手动）
 
 打开 [Releases](https://github.com/O96u/TG-PrivateBot/releases)，下载对应版本的 worker.js 和 0001_initial.sql。将 worker.js 完整复制到 Worker 编辑器并部署；确认 D1 绑定、变量及机密已经配置。在触发器中添加 Cron 表达式：
 
@@ -61,7 +83,7 @@ cp wrangler.example.toml wrangler.local.toml
 编辑 wrangler.local.toml，将 Worker 名称、D1 名称及 ID 替换为自己的值。该本地配置文件已被忽略，不应提交。先执行：
 
 ```bash
-npx wrangler d1 execute YOUR_DATABASE_NAME --remote --file=migrations/0001_initial.sql --config wrangler.local.toml
+npx wrangler d1 migrations apply TG_BOT_DB --remote --config wrangler.local.toml
 npx wrangler deploy --config wrangler.local.toml
 ```
 
@@ -108,4 +130,4 @@ Remove-Variable token
 
 ## 更新
 
-下载对应新版本的 Worker，先阅读更新日志和数据库变更说明。备份 D1 后再更新；不要重复创建或清空正在使用的数据库。GitHub Release 自动构建不等于自动部署到 Cloudflare。
+下载对应新版本的 Worker，先阅读更新日志和数据库变更说明。备份 D1 后再更新；不要重复创建或清空正在使用的数据库。GitHub Release 自动构建不等于自动部署到 Cloudflare；只有主动连接 Workers Builds 后，所选分支提交才会触发部署。keep_vars 保留控制台变量，D1 绑定和 Cron 由 Wrangler 配置管理。

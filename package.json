@@ -1,15 +1,18 @@
 {
   "name": "tg-privatebot",
-  "version": "1.0.0-beta.1",
+  "version": "1.0.0-beta.2",
   "private": true,
   "license": "MIT",
   "type": "module",
   "scripts": {
     "test": "node --test",
     "check": "node --check src/index.js",
-    "build": "esbuild src/index.js --bundle --format=esm --platform=browser --outfile=dist/worker.js"
+    "build": "esbuild src/index.js --bundle --format=esm --platform=browser --outfile=dist/worker.js",
+    "deploy": "wrangler deploy --keep-vars && npm run db:migrate",
+    "db:migrate": "wrangler d1 migrations apply TG_BOT_DB --remote"
   },
   "devDependencies": {
-    "esbuild": "0.25.12"
+    "esbuild": "0.25.12",
+    "wrangler": "^4.45.0"
   }
 }

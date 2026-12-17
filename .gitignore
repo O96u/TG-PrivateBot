@@ -7,3 +7,6 @@ wrangler.local.toml
 dist/
 *.db
 *.sqlite*
+
+# local Wrangler overrides
+wrangler.local.*

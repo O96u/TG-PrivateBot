@@ -1,0 +1,13 @@
+name = "tg-privatebot"
+main = "src/index.js"
+compatibility_date = "2026-12-17"
+keep_vars = true
+
+# Wrangler provisions the database on first deployment and reuses its binding.
+# Never commit account-specific resource identifiers or secrets.
+[[d1_databases]]
+binding = "TG_BOT_DB"
+migrations_dir = "migrations"
+
+[triggers]
+crons = ["* * * * *"]

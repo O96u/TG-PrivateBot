@@ -15,6 +15,12 @@
 - 管理中心：Telegram 内置按钮、信任用户、重新验证、统计和安全开关。
 - 可靠性：D1 持久化入站队列、去重、投递记录、429 有限重试及异常审核。
 
+## 一键部署
+
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/O96u/TG-PrivateBot)
+
+支持 Cloudflare Workers Builds 连接 GitHub，自动配置 D1 绑定、Cron 并执行数据库迁移。首次部署后仍需手动创建 Turnstile、配置运行时变量及 Secrets、注册 Webhook。请使用自己的仓库分支（Fork）进行持续部署，先在测试 Bot 验收。
+
 ## 快速部署
 
 1. 在 [BotFather](https://t.me/BotFather) 创建机器人，获取 Token；准备管理员 Telegram 数字 UID。
