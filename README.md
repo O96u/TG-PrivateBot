@@ -63,3 +63,5 @@
 使用 React、@twa-dev/sdk 和 @marsidev/react-turnstile，esbuild 将浏览器资源嵌入 Worker 构建产物。无需另建 Pages 或配置前端域名。Site Key 在运行时读取，Secret 只保留在服务端。诊断页 /turnstile-test 使用同一套组件。
 
 Turnstile 验证仅在 Telegram Mini App 内进行。遇到 110200，请在 /start 检查实际生效 Site Key 和验证域名，并在对应小组件授权域名。
+
+未验证访客打开个人面板时直接显示 Turnstile 或内置图片题，验证通过后原地更新状态，无需再次获取验证入口。

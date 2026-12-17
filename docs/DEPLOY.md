@@ -145,3 +145,5 @@ Turnstile 仅支持从 Telegram 小程序提交签名身份和验证 Token，不
 ### React Mini App 构建
 
 依赖安装后执行 npm run build，自动生成前端资源并嵌入 dist/worker.js。Wrangler 自定义构建步骤也会生成前端资源，原有 GitHub 构建和部署命令不变；npm test 会先生成前端资源。无需配置 Pages 或静态资源绑定。前端使用运行时 Site Key，保持现有数据库、API 和验证挑战不变。
+
+个人面板直接执行当前验证方式：Turnstile 复用签名身份及 D1 挑战；图片题复用限流和一次性答案检查。成功后面板原地更新，无需跳回聊天获取验证入口。

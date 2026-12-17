@@ -21,26 +21,38 @@ function useTelegram(enabled){
  return {sdk,initData,ready:true};
 }
 function Status({kind='neutral',children}){return <div className={'status '+kind} role="status" aria-live="polite">{children}</div>;}
-function Verify({diagnostic=false}){
+function Verify({diagnostic=false,embedded=false,verification=null,onVerified}){
  const {sdk,initData,ready}=useTelegram(!diagnostic);
+ const siteKey=verification?.siteKey||config.siteKey,nonce=verification?.nonce||config.challenge;
  const [status,setStatus]=useState('正在加载安全验证…'),[kind,setKind]=useState('neutral'),[attempt,setAttempt]=useState(0);
  const [busy,setBusy]=useState(false),[done,setDone]=useState(false),[loaded,setLoaded]=useState(false);
  const working=useRef(false),finished=useRef(false);
  const allowed=diagnostic||!!initData;
  const fail=msg=>{if(finished.current||working.current)return;setKind('error');setStatus(msg);};
  useEffect(()=>{if(!ready||!allowed||loaded||done||busy)return;const t=setTimeout(()=>fail('Cloudflare 验证组件加载超时，请重试。'),20000);return()=>clearTimeout(t);},[attempt,ready,allowed,loaded,done,busy]);
- async function success(token){if(!allowed||working.current||finished.current)return;if(diagnostic){finished.current=true;setDone(true);setKind('success');setStatus('组件已返回 Token（仅诊断，未进行服务端验证）。');return;}working.current=true;setBusy(true);setKind('neutral');setStatus('正在确认验证结果…');try{await api('/verify',{initData,nonce:config.challenge,token});finished.current=true;setDone(true);setKind('success');setStatus('验证成功！请返回 Telegram 继续聊天。');setTimeout(()=>closeApp(),800);}catch(e){setKind('error');setStatus('验证未通过：'+e.message+'。请重试或返回聊天获取新链接。');}finally{working.current=false;setBusy(false);}}
+ async function success(token){if(!allowed||working.current||finished.current)return;if(diagnostic){finished.current=true;setDone(true);setKind('success');setStatus('组件已返回 Token（仅诊断，未进行服务端验证）。');return;}working.current=true;setBusy(true);setKind('neutral');setStatus('正在确认验证结果…');try{await api('/verify',{initData,nonce,token});finished.current=true;setDone(true);setKind('success');setStatus('验证成功！请返回 Telegram 继续聊天。');if(embedded)onVerified?.();else setTimeout(()=>closeApp(),800);}catch(e){setKind('error');setStatus('验证未通过：'+e.message+'。请重试或返回聊天获取新链接。');}finally{working.current=false;setBusy(false);}}
  function retry(){if(working.current||finished.current)return;setKind('neutral');setStatus('正在重新加载…');setLoaded(false);setAttempt(a=>a+1);}
- const options=React.useMemo(()=>({theme:'auto',size:'flexible',language:'zh-CN',retry:'auto',...(diagnostic?{}:{action:'privatebot_verify',cData:config.challenge})}),[diagnostic]);
- return <main><div className="eyebrow">TG-PrivateBot · {diagnostic?'组件诊断':'安全中心'}</div><Shield/><h1>{diagnostic?'Turnstile 加载诊断':'安全验证'}</h1><p className="intro">{diagnostic?'只测试组件加载，不会修改任何用户的验证状态。':'完成一次安全验证，即可返回聊天继续发送消息。'}</p>
- {!ready&&!allowed?<Status>正在读取 Telegram 身份…</Status>:!allowed?<Status kind="error">请从 Telegram 机器人获取验证入口。</Status>:<><div className="widget" hidden={done}><Turnstile key={attempt} siteKey={config.siteKey} options={options} onWidgetLoad={()=>{setLoaded(true);if(!working.current&&!finished.current){setKind('neutral');setStatus('请完成安全检查。');}}} onSuccess={success} onError={code=>{setLoaded(false);fail((errors[String(code)]||'验证组件暂时不可用')+'（'+String(code||'unknown')+'）。'+(String(code)==='110200'?' 请管理员在 Turnstile 小组件中授权 '+location.hostname+'。':''));}} onExpire={()=>fail('验证已过期，请重新尝试。')} onTimeout={()=>fail('验证超时，请重新尝试。')} scriptOptions={{onError:()=>fail('Cloudflare 官方脚本加载失败，请检查当前域名或网络。')}}/></div><Status kind={kind}>{status}</Status></>}
+ const options=React.useMemo(()=>({theme:'auto',size:'flexible',language:'zh-CN',retry:'auto',...(diagnostic?{}:{action:'privatebot_verify',cData:nonce})}),[diagnostic,nonce]);
+ const content=<>
+ {!ready&&!allowed?<Status>正在读取 Telegram 身份…</Status>:!allowed?<Status kind="error">请从 Telegram 机器人获取验证入口。</Status>:<><div className="widget" hidden={done}><Turnstile key={attempt} siteKey={siteKey} options={options} onWidgetLoad={()=>{setLoaded(true);if(!working.current&&!finished.current){setKind('neutral');setStatus('请完成安全检查。');}}} onSuccess={success} onError={code=>{setLoaded(false);fail((errors[String(code)]||'验证组件暂时不可用')+'（'+String(code||'unknown')+'）。'+(String(code)==='110200'?' 请管理员在 Turnstile 小组件中授权 '+location.hostname+'。':''));}} onExpire={()=>fail('验证已过期，请重新尝试。')} onTimeout={()=>fail('验证超时，请重新尝试。')} scriptOptions={{onError:()=>fail('Cloudflare 官方脚本加载失败，请检查当前域名或网络。')}}/></div><Status kind={kind}>{status}</Status></>}
  {kind==='error'&&allowed&&!done&&<button disabled={busy} onClick={retry}>重新尝试</button>}
+ </>;
+ if(embedded)return <section className="inline-verify"><h2>安全验证</h2>{content}</section>;
+ return <main><div className="eyebrow">TG-PrivateBot · {diagnostic?'组件诊断':'安全中心'}</div><Shield/><h1>{diagnostic?'Turnstile 加载诊断':'安全验证'}</h1><p className="intro">{diagnostic?'只测试组件加载，不会修改任何用户的验证状态。':'完成一次安全验证，即可返回聊天继续发送消息。'}</p>{content}
  {diagnostic?<div className="diag"><a href="/turnstile-test">官方测试 Key</a><a href="/turnstile-test?key=configured">项目 Site Key</a></div>:<><button className="secondary" onClick={()=>{if(!closeApp()){setKind('neutral');setStatus('请点击 Telegram 顶部的 × 返回聊天。');}}}>返回聊天</button><Etiquette/></>}<Footer sdk={sdk}/></main>;
 }
 function Panel(){
- const {sdk,initData,ready}=useTelegram(true);const [info,setInfo]=useState(null),[error,setError]=useState(''),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false);
+ const {sdk,initData,ready}=useTelegram(true);
+ const [info,setInfo]=useState(null),[error,setError]=useState(''),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false);
  useEffect(()=>{if(!ready)return;if(!initData){setError('请在 Telegram 中打开个人面板。');return;}let active=true;api('/panel',{action:'status',initData}).then(r=>r.json()).then(d=>{if(active)setInfo(d);}).catch(()=>{if(active)setError('无法读取个人状态，请重新打开。');});return()=>{active=false;};},[ready,initData]);
- async function action(){if(busy||!info)return;setBusy(true);setError('');try{await api('/panel',{action:info.admin?'menu':'verify',initData});setNotice(info.admin?'管理中心已发送，请返回聊天。':'验证入口已发送，请返回聊天。');closeApp();}catch{setError('操作失败，请返回聊天发送 /start。');}finally{setBusy(false);}}
- return <main><div className="eyebrow">TG-PrivateBot · 私信助手</div><Shield/><h1>个人面板</h1><p className="intro">欢迎来信，期待与你交流。</p><Status kind={error?'error':notice?'success':'neutral'}>{error||notice||info?.message||'正在读取个人状态…'}</Status>{(info?.admin||info?.needsVerification)&&<button onClick={action} disabled={busy}>{busy?'处理中…':info.admin?'打开管理中心':'获取验证入口'}</button>}<Etiquette/><button className="secondary" onClick={()=>{if(!closeApp())setNotice('请点击 Telegram 顶部的 × 返回聊天。');}}>返回聊天</button><Footer sdk={sdk}/></main>;
+ const v=info?.verification;
+ async function pictureAction(action,index){if(busy)return;setBusy(true);setError('');try{const r=await api('/panel',{action,initData,...(action==='picture-answer'?{nonce:v.nonce,index}:{})});setInfo(await r.json());}catch{setError('操作失败或请求过于频繁，请稍后重试。');}finally{setBusy(false);}}
+ async function menuAction(){if(busy||!info?.admin)return;setBusy(true);setError('');try{await api('/panel',{action:'menu',initData});setNotice('管理中心已发送，请返回聊天。');closeApp();}catch{setError('操作失败，请返回聊天发送 /start。');}finally{setBusy(false);}}
+ function verified(){setError('');setNotice('验证成功，可以正常发送消息。');setInfo(old=>({...old,needsVerification:false,verification:null,message:'已通过验证，可以正常发送消息。'}));}
+ return <main><div className="eyebrow">TG-PrivateBot · 私信助手</div><Shield/><h1>个人面板</h1><p className="intro">欢迎来信，期待与你交流。</p><Status kind={error?'error':notice||info&&!info.needsVerification?'success':'neutral'}>{error||notice||info?.message||'正在读取个人状态…'}</Status>
+ {info?.admin&&<button onClick={menuAction} disabled={busy}>{busy?'处理中…':'打开管理中心'}</button>}
+ {info?.needsVerification&&v?.mode==='turnstile'&&<Verify key={v.nonce} embedded verification={v} onVerified={verified}/>}
+ {info?.needsVerification&&v?.mode==='picture'&&<section className="inline-verify"><h2>安全验证</h2>{v.image&&<><img className="picture-question" src={v.image} alt="水果验证图片"/><div className="picture-options">{v.options.map((name,i)=><button key={i} disabled={busy} onClick={()=>pictureAction('picture-answer',i)}>{name}</button>)}</div></>}{v.retry&&<button disabled={busy} onClick={()=>pictureAction('picture-new')}>{busy?'正在出题…':'换一张图片'}</button>}</section>}
+ <Etiquette/><button className="secondary" onClick={()=>{if(!closeApp())setNotice('请点击 Telegram 顶部的 × 返回聊天。');}}>返回聊天</button><Footer sdk={sdk}/></main>;
 }
 createRoot(root).render(config.mode==='panel'?<Panel/>:<Verify diagnostic={config.mode==='diagnostic'}/>);
