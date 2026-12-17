@@ -51,7 +51,7 @@ TG-PrivateBot 运行在 Cloudflare Workers + D1，无需额外 VPS、Docker 或 
 | TURNSTILE_SECRET_KEY | Secret | 否 | Turnstile Secret Key |
 | ENV_PUBLIC_URL | Text | 否 | HTTPS 根地址；默认由经过鉴权的注册请求确定并保存 |
 
-D1 绑定 TG_BOT_DB 必须存在。只填写两个必填变量即可使用基础双向聊天；首次仍需完成一次有鉴权的 Webhook 注册，不允许匿名注册。未配置 Turnstile 时默认使用内置图片题；完整配置后自动优先 Turnstile，部分配置时不静默降级。管理员可选择图片验证或关闭。图片题 5 分钟有效，每 5 分钟最多 3 次出题，验证通过有效 30 天。关闭验证不会关闭黑名单、内容检测与限流。不要公开真实密钥。
+D1 绑定 TG_BOT_DB 必须存在。只填写两个必填变量即可使用基础双向聊天；首次仍需完成一次有鉴权的 Webhook 注册，不允许匿名注册。未配置 Turnstile 时默认使用内置图片题；完整配置后自动优先 Turnstile，部分配置时不静默降级。管理员可选择图片验证或关闭。图片题 5 分钟有效，每 5 分钟最多 3 次出题，验证通过默认有效 30 天，可在系统设置调整。关闭验证不会关闭黑名单、内容检测与限流。不要公开真实密钥。
 
 ## 5. 部署 Worker
 
@@ -103,6 +103,8 @@ npx wrangler deploy --config wrangler.local.toml
 高级用户仍可使用 POST /registerWebhook 和 POST /unRegisterWebhook，Authorization 头为 Bearer 加管理凭据。请勿在公开渠道发送凭据。
 
 ## 7. 验收
+
+管理员系统设置支持通过 /start 安全网页保存 Turnstile Key（Secret 使用 Bot Token 派生密钥加密保存，Token 更换后需重新配置），环境变量优先。支持用户列表、搜索、拉黑、信任、重置验证，拦截箱直接放行或丢弃，广告开关和自定义关键词。
 
 - 管理员私聊 Bot 发送 /start，确认管理菜单出现。
 - 使用另一个 Telegram 账号发送 /start，默认先完成图片验证；配置 Turnstile 时先完成 Mini App 验证，随后重新发送测试消息。

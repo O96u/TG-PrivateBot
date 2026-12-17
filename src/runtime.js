@@ -1,11 +1,15 @@
 import {telegram} from './telegram.js';
+import {unseal} from './security/secrets.js';
 export function ready(env){return !!(env.ENV_BOT_TOKEN&&/^\d+$/.test(String(env.ENV_ADMIN_UID||''))&&env.TG_BOT_DB);}
 export function turnstileAvailable(env){try{return !!(env.TURNSTILE_SITE_KEY&&env.TURNSTILE_SECRET_KEY&&new URL(env.ENV_PUBLIC_URL).protocol==='https:');}catch{return false;}}
 export function turnstileRequested(env){return !!(env.TURNSTILE_SITE_KEY||env.TURNSTILE_SECRET_KEY);}
 async function get(env,k){return (await env.TG_BOT_DB.prepare('SELECT v FROM bot_settings WHERE k=?').bind(k).first())?.v;}
 export async function runtimeEnv(env){
   const origin=env.ENV_PUBLIC_URL||await get(env,'runtime_origin');
-  return Object.assign(Object.create(env),{ENV_PUBLIC_URL:origin||''});
+  const site=env.TURNSTILE_SITE_KEY||await get(env,'turnstile_site');
+  const saved=env.TURNSTILE_SECRET_KEY?null:await get(env,'turnstile_secret');
+  let secret=env.TURNSTILE_SECRET_KEY||'';if(saved){try{secret=await unseal(env,saved);}catch{}}
+  return Object.assign(Object.create(env),{ENV_PUBLIC_URL:origin||'',TURNSTILE_SITE_KEY:site||'',TURNSTILE_SECRET_KEY:secret});
 }
 export async function webhookSecret(env,create=false){
   if(env.ENV_BOT_SECRET)return env.ENV_BOT_SECRET;

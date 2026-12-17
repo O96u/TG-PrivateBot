@@ -3,11 +3,11 @@ import {isBlocked,setBlock,getMap} from './database.js';
 import {verifyInitData} from './security/init-data.js';
 import {verifyTurnstile} from './security/turnstile.js';
 import {rate,challenge,claimAttempt,approve,trustedState,DAY} from './security/store.js';
-import {evidence,duplicateAd} from './security/antispam.js';
+import {evidence,duplicateAd,normalizeText} from './security/antispam.js';
 import {verifyPage} from './pages/verify.js';
 import {promptPicture,pictureCallback} from './security/picture.js';
 import {enqueue,drain} from './queue.js';
-import {settings,menu,callback} from './admin-menu.js';
+import {settings,menu,callback,consumeAdminInput,rememberUser,moderate,verificationUntil} from './admin-menu.js';
 import {deliverOnce} from './delivery.js';
 import {ready,runtimeEnv,webhookSecret,authorized,register} from './runtime.js';
 import {startPage} from './pages/start.js';
@@ -24,6 +24,7 @@ async function hold(env,uid,m,reason){
 }
 async function adminMessage(env,m,admin){
   const cmd=(m.text||'').trim();
+  if(await consumeAdminInput(env,m,admin))return;
   if(['/start','/settings','/help'].includes(cmd))return menu(env,admin);
   if(cmd==='/delivery'){const rows=await env.TG_BOT_DB.prepare("SELECT id,status,attempts FROM bot_updates WHERE status IN ('dead','review') ORDER BY id DESC LIMIT 15").all();return send(env,admin,rows.results.map(r=>r.id+' '+r.status+' '+r.attempts).join('\n')||'无异常任务。');}
   if(cmd==='/spam'){
@@ -32,17 +33,7 @@ async function adminMessage(env,m,admin){
   }
   const action=/^\/(release|discard) (\d+)$/.exec(cmd);
   if(action){
-    const id=Number(action[2]);
-    if(action[1]==='discard'){
-      await env.TG_BOT_DB.prepare("UPDATE bot_hold SET status='discarded' WHERE id=? AND status='held'").bind(id).run();
-      return send(env,admin,'已处理。');
-    }
-    const row=await env.TG_BOT_DB.prepare("UPDATE bot_hold SET status='releasing' WHERE id=? AND status='held' RETURNING *").bind(id).first();
-    if(!row)return send(env,admin,'记录不可用。');
-    try{if(await isBlocked(env,row.uid))throw Error('blocked');await deliver(env,row.uid,row.message_id,'release:'+id);}
-    catch{await env.TG_BOT_DB.prepare("UPDATE bot_hold SET status='review' WHERE id=?").bind(id).run();return send(env,admin,'补发失败或状态不确定，请人工核对。');}
-    await env.TG_BOT_DB.prepare("UPDATE bot_hold SET status='released' WHERE id=?").bind(id).run();
-    return send(env,admin,'已补发。');
+    return send(env,admin,await moderate(env,Number(action[2]),action[1]));
   }
   if(cmd==='/stats'){
     const row=await env.TG_BOT_DB.prepare("SELECT COUNT(*) n FROM bot_hold WHERE status='held'").first();
@@ -69,6 +60,7 @@ async function guest(env,m,uid){
   if(await isBlocked(env,uid))return;
   if(!await rate(env,'guest:'+uid,15,60000))return;
   await env.TG_BOT_DB.prepare('INSERT OR IGNORE INTO bot_users(uid,verified_until,first_verified) VALUES(?,0,?)').bind(uid,Date.now()).run();
+  await rememberUser(env,m,uid);
   const s=await trustedState(env,uid);
   const cfg=await settings(env);
   if(!s?.trusted && cfg.mode==='picture' && !(Number(s?.verified_until)>Date.now()))return promptPicture(env,uid);
@@ -80,29 +72,30 @@ async function guest(env,m,uid){
     return send(env,uid,'请先完成安全验证，之后重新发送你的消息。',{reply_markup:{inline_keyboard:[[{text:'开始安全验证',web_app:{url:url.href}}]]}});
   }
   if(m.text==='/start')return send(env,uid,cfg.mode!=='off'?'验证已通过，请发送消息。':'欢迎，请发送消息与管理员联系。');
-  if(!s?.trusted){const e=evidence(m);const repeated=await duplicateAd(env,uid,m);if(e.promotion||repeated){await hold(env,uid,m,'content_risk');return;}}
+  if(!s?.trusted&&cfg.ad){const e=evidence(m);const repeated=await duplicateAd(env,uid,m);if(e.promotion||repeated||cfg.keywords.some(k=>normalizeText(k)&&e.norm.includes(normalizeText(k)))){await hold(env,uid,m,'content_risk');return;}}
   if(!s.introduced){
-    await deliverOnce(env,'profile:'+uid,'sendMessage',{chat_id:String(env.ENV_ADMIN_UID),text:'新用户资料\n昵称：'+[m.from.first_name,m.from.last_name].filter(Boolean).join(' ')+'\nUID：'+uid,reply_markup:{inline_keyboard:[[{text:'拉黑',callback_data:'block:'+uid},{text:'信任',callback_data:'trust:'+uid}]]}},uid,null);
+    await deliverOnce(env,'profile:'+uid,'sendMessage',{chat_id:String(env.ENV_ADMIN_UID),text:'新用户资料\n昵称：'+[m.from.first_name,m.from.last_name].filter(Boolean).join(' ')+'\nUID：'+uid,reply_markup:{inline_keyboard:[[{text:'拉黑',callback_data:'block:'+uid},{text:'信任',callback_data:'trust:'+uid},{text:'用户详情',callback_data:'user:'+uid}]]}},uid,null);
     await env.TG_BOT_DB.prepare('UPDATE bot_users SET introduced=1 WHERE uid=?').bind(uid).run();
   }
   await deliver(env,uid,m.message_id);
 }
 async function processUpdate(env,update){
   const admin=String(env.ENV_ADMIN_UID);
-  if(update.callback_query){const q=update.callback_query;if(String(q.from?.id)===admin&&String(q.message?.chat?.id)===admin)await callback(env,q);else if(String(q.data||'').startsWith('pic:'))await pictureCallback(env,q,(await settings(env)).mode);return;}
+  if(update.callback_query){const q=update.callback_query;if(String(q.from?.id)===admin&&String(q.message?.chat?.id)===admin)await callback(env,q);else if(String(q.data||'').startsWith('pic:'))await pictureCallback(env,q,await settings(env));return;}
   const m=update.message||update.edited_message;
   if(m?.chat?.type!=='private'||!m.from||m.from.is_bot||String(m.from.id)!==String(m.chat.id))return;
   const uid=String(m.from.id);
   if(update.edited_message){
     if(uid===admin||await isBlocked(env,uid))return;
     const map=await env.TG_BOT_DB.prepare('SELECT admin_msg_id FROM bot_map WHERE user_id=? AND source_msg_id=?').bind(uid,m.message_id).all();
-    if(evidence(m).promotion){
+    const s=await trustedState(env,uid);
+    const cfg=await settings(env);
+    if(!map.results.length||!(cfg.mode==='off'||s?.trusted||Number(s?.verified_until)>Date.now()))return;
+    if(!s?.trusted&&cfg.ad&&(evidence(m).promotion||cfg.keywords.some(k=>normalizeText(k)&&evidence(m).norm.includes(normalizeText(k))))){
       await hold(env,uid,m,'edited_risk');
       for(const row of map.results){try{await telegram(env,'deleteMessage',{chat_id:admin,message_id:Number(row.admin_msg_id)});}catch{}}
       return;
     }
-    const s=await trustedState(env,uid);
-    const cfg=await settings(env);
     if(map.results.length&&(cfg.mode==='off'||s?.trusted||Number(s?.verified_until)>Date.now()))await deliver(env,uid,m.message_id,'edit:'+update.update_id);
     return;
   }
@@ -139,7 +132,7 @@ export default {
         if(!uid||typeof nonce!=='string'||!/^[a-f0-9]{32}$/.test(nonce)||await isBlocked(env,uid))return response('Forbidden',403);
         if(!await claimAttempt(env,uid,nonce))return response('Invalid challenge',403);
         if(!await verifyTurnstile(env,token,nonce))return response('Verification failed',403);
-        if(!await approve(env,uid,nonce))return response('Expired challenge',403);
+        if(!await approve(env,uid,nonce,verificationUntil(cfg)))return response('Expired challenge',403);
         try{await send(env,uid,'安全验证通过，请发送消息。');}catch{}
         return response('OK');
       }
