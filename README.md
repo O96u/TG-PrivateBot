@@ -37,7 +37,7 @@ Fork 本仓库，在 Cloudflare Workers & Pages 连接自己的仓库，或点�
 | 预览构建 | 建议关闭 |
 | Cloudflare Access | 关闭，Webhook 与小程序必须公开可达 |
 
-仓库的 Wrangler 配置包含 D1 绑定及每分钟 Cron。首次部署可自动创建 D1，部署命令随后执行迁移；使用已有 D1 时请确认实际绑定指向原库。自动创建失败时，手动创建并绑定数据库，或使用下方本地配置方式。确保 Worker 的 workers.dev HTTPS 地址或自定义域名已启用。
+一键部署表单只需填写 Bot Token 和管理员 UID，数据库位置保持 Automatic 即可，读取复制不必启用。仓库的 Wrangler 配置包含 D1 绑定及每分钟 Cron。首次部署可自动创建 D1，部署命令随后执行迁移；使用已有 D1 时请确认实际绑定指向原库。自动创建失败时，手动创建并绑定数据库，或使用下方本地配置方式。确保 Worker 的 workers.dev HTTPS 地址或自定义域名已启用。
 
 **方式 B：控制台手动部署**
 
@@ -48,19 +48,21 @@ Fork 本仓库，在 Cloudflare Workers & Pages 连接自己的仓库，或点�
 
 ### 3. 设置变量
 
-在 Worker 的「设置 → 变量和密钥」添加：
+一键部署只需填写以下两项。手动部署时，在 Worker 的「设置 → 变量和密钥」添加：
 
-| 名称 | 类型 | 必填 | 说明 |
-| --- | --- | --- | --- |
-| ENV_BOT_TOKEN | Secret | 是 | BotFather 提供的 Token |
-| ENV_ADMIN_UID | Text | 是 | 管理员数字 UID |
-| ENV_BOT_SECRET | Secret | 否 | 自定义 Webhook 密钥；默认随机生成 |
-| ENV_CONTROL_TOKEN | Secret | 否 | 独立管理密钥；默认使用 Bot Token |
-| ENV_PUBLIC_URL | Text | 否 | Worker HTTPS 根地址；默认初始化时保存 |
-| TURNSTILE_SITE_KEY | Text | 否 | Turnstile Site Key |
-| TURNSTILE_SECRET_KEY | Secret | 否 | Turnstile Secret Key |
+| 名称 | 说明 |
+| --- | --- |
+| `ENV_BOT_TOKEN` | BotFather 提供的 Token（Secret） |
+| `ENV_ADMIN_UID` | 管理员数字 UID |
 
-D1 绑定 TG_BOT_DB 必须存在。除 Bot Token 和管理员 UID 外，其他环境变量均可留空。不要将真实密钥提交到仓库。
+D1 绑定名称为 `TG_BOT_DB`。Webhook 密钥由程序首次初始化时随机生成并持久化，Worker 地址自动记录，无需自行填写。管理网页默认使用 Bot Token 鉴权。Turnstile 为可选功能，部署后在管理网页配置即可。
+
+<details>
+<summary>高级配置（通常不需要）</summary>
+
+已有部署的自定义 ENV_BOT_SECRET、ENV_CONTROL_TOKEN、ENV_PUBLIC_URL、TURNSTILE_SITE_KEY 和 TURNSTILE_SECRET_KEY 仍受支持，不会在一键部署表单中要求输入。若已经使用这些变量，不要直接删除正在使用的 Webhook 密钥或管理密钥；修改后应重新检查初始化状态。
+
+</details>
 
 ### 4. 初始化机器人
 
@@ -161,7 +163,7 @@ npx wrangler deploy --config wrangler.local.toml
 
 变量和机密在控制台设置，或使用 wrangler secret put。首次完成后在 /start 初始化。
 
-main 分支通过 CI 检查、测试及构建后，自动发布 package.json 中尚未发布的版本。Release 包含 Worker、初始化 SQL、校验和及许可证。PR 仅检查和构建。
+main 分支通过 CI 检查、测试及构建后，仅自动发布 package.json 中尚未发布的正式版本。Release 包含 Worker、初始化 SQL、校验和及许可证。PR 仅检查和构建。
 
 </details>
 
