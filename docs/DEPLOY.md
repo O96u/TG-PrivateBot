@@ -1,0 +1,111 @@
+# 部署教程
+
+TG-PrivateBot 运行在 Cloudflare Workers + D1，无需额外 VPS、Docker 或 KV。本教程适用于全新安装，不提供旧项目数据库迁移。Beta 尚未完成线上联调，请先使用测试 Bot 和独立空白 D1。
+
+## 1. 准备
+
+- Cloudflare 账号、Telegram 账号。
+- 通过 @BotFather 的 /newbot 创建机器人，保存 Token。
+- 获取管理员自己的数字 Telegram UID（不要使用用户名）。可使用测试机器人收到 /start 后从 Telegram 更新对象的 message.from.id 确认；不要将 Token 或原始更新公开。
+- 准备 Worker HTTPS 地址，例如自己的 workers.dev 地址。
+
+## 2. 创建 Worker 和 D1
+
+在 Cloudflare 控制台创建 Worker，并启用其 HTTPS 地址。创建全新的 D1 数据库。打开数据库控制台执行 Release 内的 0001_initial.sql（源码对应 migrations/0001_initial.sql），然后在 Worker 的绑定设置添加 D1 绑定，变量名必须为 TG_BOT_DB。
+
+## 3. 创建 Turnstile
+
+进入 Cloudflare Turnstile，新建 Managed 组件，允许的主机名填 Worker 域名（不含 https:// 和路径）。保存 Site Key 和 Secret Key。验证页在 Telegram Mini App 中打开；后端同时验证 Telegram 签名及 Turnstile 结果。
+
+## 4. 设置环境变量
+
+| 名称 | 类型 | 作用 |
+| --- | --- | --- |
+| ENV_BOT_TOKEN | Secret | BotFather 提供的机器人 Token |
+| ENV_BOT_SECRET | Secret | Telegram Webhook 请求鉴权密钥，自行随机生成，仅字母数字下划线和连字符，1–256 字符 |
+| ENV_ADMIN_UID | Text | 管理员数字 UID |
+| ENV_CONTROL_TOKEN | Secret | 注册/注销 Webhook 的 Bearer 管理密钥，独立随机生成 |
+| TURNSTILE_SITE_KEY | Text | Turnstile Site Key |
+| TURNSTILE_SECRET_KEY | Secret | Turnstile Secret Key |
+| ENV_PUBLIC_URL | Text | Worker 的 HTTPS 根地址，不带子路径 |
+| ENABLE_CAS | Text，可选 | true 开启 CAS；不填默认关闭，会在开启时向 CAS 发送访客 UID |
+
+在 Worker 设置中的 Variables and Secrets 添加以上字段。不要把真实值填入 GitHub 文件、Issue 或日志。两项随机管理密钥可以分别在本地执行 openssl rand -hex 32 生成。
+
+## 5. 部署 Worker
+
+### 方案 A：Cloudflare 控制台（推荐）
+
+打开 [Releases](https://github.com/O96u/TG-PrivateBot/releases)，下载对应版本的 worker.js 和 0001_initial.sql。将 worker.js 完整复制到 Worker 编辑器并部署；确认 D1 绑定、变量及机密已经配置。在触发器中添加 Cron 表达式：
+
+```text
+* * * * *
+```
+
+它用于补偿消息队列及清理过期安全记录。
+
+### 方案 B：Wrangler
+
+在本地安装 Node.js 22+，选择目标版本：
+
+```bash
+git clone https://github.com/O96u/TG-PrivateBot.git
+cd TG-PrivateBot
+npm install
+npm test
+npm run build
+npx wrangler login
+cp wrangler.example.toml wrangler.local.toml
+```
+
+编辑 wrangler.local.toml，将 Worker 名称、D1 名称及 ID 替换为自己的值。该本地配置文件已被忽略，不应提交。先执行：
+
+```bash
+npx wrangler d1 execute YOUR_DATABASE_NAME --remote --file=migrations/0001_initial.sql --config wrangler.local.toml
+npx wrangler deploy --config wrangler.local.toml
+```
+
+在控制台配置所有环境变量及 Secrets，或者分别使用 npx wrangler secret put NAME --config wrangler.local.toml 设置机密。确认 Cron 和 D1 绑定正确。不要将真实配置写入公开仓库。
+
+## 6. 注册 Webhook
+
+使用 Bash（将域名替换成自己的；交互输入管理密钥，不回显）：
+
+```bash
+read -rs -p 'Control token: ' CONTROL_TOKEN; echo
+curl --fail-with-body -X POST 'https://YOUR-WORKER-HOST/registerWebhook' \
+  -H "Authorization: Bearer $CONTROL_TOKEN"
+unset CONTROL_TOKEN
+```
+
+PowerShell 7：
+
+```powershell
+$token = Read-Host "Control token" -MaskInput
+Invoke-RestMethod -Method Post -Uri "https://YOUR-WORKER-HOST/registerWebhook" -Headers @{Authorization="Bearer $token"}
+Remove-Variable token
+```
+
+返回 OK 表示注册接口成功。Telegram 每个 Bot 只能有一个 Webhook，切换已有 Bot 会替换旧地址，因此应先使用测试 Bot。注销时使用同样的 POST 和 Authorization 请求 /unRegisterWebhook。不要直接在浏览器打开管理接口。
+
+## 7. 验收
+
+- 管理员私聊 Bot 发送 /start，确认管理菜单出现。
+- 使用另一个 Telegram 账号发送 /start，完成 Mini App 人机验证，再发送测试消息。
+- 管理员引用转发内容回复，测试访客是否收到；继续测试图片、文件及拉黑。
+- 使用新访客发送外链，管理员通过 /spam 查看，使用 /release ID 或 /discard ID 审核。
+- 测试非法 Webhook 请求被拒绝，以及过期验证链接、重复验证、错误身份无法通过。
+- 检查 Worker 日志、D1 状态和 /delivery 异常记录；确认 Cron 正常运行。
+- 验收通过后才切换生产 Bot。备份原部署配置及数据库，不删除旧 Worker；回滚时重新注册旧 Webhook。
+
+## 常见问题
+
+- 403：核对 Webhook Secret、Bearer 管理密钥或验证身份；不要把两种密钥混用。
+- 503：检查必要环境变量、D1 绑定及 HTTPS 根地址。
+- 验证失败：检查 Turnstile 主机名、Site Key/Secret Key 是否配对，并从 Telegram 内打开验证页。
+- 没有消息：检查 Webhook 注册、D1 初始化、Cron、/delivery；被拦截消息可在 /spam 查询。
+- 重复失败或投递结果不确定：人工核对，不要直接重复发送；当前版本尚未提供完整异常任务重放界面。
+
+## 更新
+
+下载对应新版本的 Worker，先阅读更新日志和数据库变更说明。备份 D1 后再更新；不要重复创建或清空正在使用的数据库。GitHub Release 自动构建不等于自动部署到 Cloudflare。

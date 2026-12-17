@@ -1,7 +1,9 @@
-name: CI
+name: CI and Release
 on:
   push:
+    branches: [main]
   pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
@@ -19,4 +21,42 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: worker
-          path: dist/worker.js
+          path: |
+            dist/worker.js
+            migrations/0001_initial.sql
+  release:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: release-main
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: worker
+          path: release-assets
+      - name: Publish new version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(node -p "require('./package.json').version")
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]
+          tag="v$version"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release already exists: $tag"
+            exit 0
+          fi
+          cp release-assets/dist/worker.js worker.js
+          cp release-assets/migrations/0001_initial.sql 0001_initial.sql
+          sha256sum worker.js 0001_initial.sql > SHA256SUMS
+          flags=()
+          if [[ "$version" == *-* ]]; then
+            flags+=(--prerelease)
+          fi
+          gh release create "$tag" worker.js 0001_initial.sql SHA256SUMS LICENSE --target "$GITHUB_SHA" --title "$tag" --notes-file CHANGELOG.md "${flags[@]}"

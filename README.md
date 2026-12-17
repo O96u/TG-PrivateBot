@@ -1,14 +1,53 @@
 # TG-PrivateBot
 
-全新 Cloudflare Workers + D1 双向聊天机器人，beta.1 开发版。无需旧代码或旧数据表。使用空白测试 D1 执行 migrations/0001_initial.sql；不要覆盖旧库。绑定名 TG_BOT_DB，真实配置只放 Cloudflare Secrets/变量。配置项见 .dev.vars.example（全部为空）。ENABLE_CAS=true 会向外部 CAS 发送访客 UID，默认关闭。
+基于 Cloudflare Workers 和 D1 的 Telegram 双向私聊机器人。将机器人作为公开联系方式，陌生人无需知道管理员的私人账号即可发起咨询；管理员在机器人私聊中引用消息回复。通过身份验证、反垃圾检测和人工审核减少广告骚扰。
 
-## 开发与部署
-Node 22+，npm install、npm test、npm run build。复制 wrangler.example.toml 到本地 wrangler.local.toml 并填写真实 D1 配置；该文件被 gitignore 忽略。启用每分钟 Cron，设置 HTTPS ENV_PUBLIC_URL 与 Turnstile 主机名。使用测试 Bot 进行验收后再部署。POST /registerWebhook 需要 Authorization: Bearer 管理密钥。
+[下载发布版本](https://github.com/O96u/TG-PrivateBot/releases) · [部署教程](docs/DEPLOY.md) · [更新日志](CHANGELOG.md) · [MIT License](LICENSE)
 
-## 管理
-/start、/settings 打开管理菜单；引用用户消息回复，/block /unblock /trust /untrust /reset /info；/spam、/release ID、/discard ID、/delivery、/stats。
+> 当前为 Beta 预发布版本，尚未完成真实 Telegram、D1 和 Turnstile 联调。建议先使用测试机器人及空白数据库。
 
-## 安全与可靠性边界
-Telegram 签名绑定和 Turnstile 双重校验，D1 原子尝试及一次性 nonce，观察期、内容规则与跨用户重复广告检测，编辑风险复查。Webhook 持久化队列并在 Cron 补偿；明确的 429 有限重试；网络结果不确定、租约过期的任务进入人工 review，不声称 exactly-once。拦截箱保存文本摘要和 Telegram 原消息引用，不能保证被删除的媒体可恢复。编辑撤回受 Telegram 权限及时间限制。管理菜单支持 CAS/观察期切换，验证不能关闭。未完成真实 D1/Telegram/Turnstile 联调，不是生产正式版。
+## 功能
 
-设计参考 [rose-panel-bot](https://github.com/mango0114/rose-panel-bot)，独立实现。
+- 双向私聊：访客消息转发给管理员，管理员引用回复；首次联系显示用户资料卡。
+- 人机验证：Telegram Mini App 身份签名 + Cloudflare Turnstile 服务端校验；验证有效期 30 天，挑战有效期 15 分钟，最多 5 次尝试。
+- 防骚扰：黑名单、可选 CAS 联防、消息限流、24 小时新用户观察期、广告文字归一化、跨账号重复广告检测、编辑消息复查。
+- 拦截箱：查看可疑消息摘要、手动放行或丢弃，默认保留 30 天。
+- 管理中心：Telegram 内置按钮、信任用户、重新验证、统计和安全开关。
+- 可靠性：D1 持久化入站队列、去重、投递记录、429 有限重试及异常审核。
+
+## 快速部署
+
+1. 在 [BotFather](https://t.me/BotFather) 创建机器人，获取 Token；准备管理员 Telegram 数字 UID。
+2. 创建 Cloudflare Worker、全新 D1 数据库及 Turnstile Managed 组件。
+3. 从 Releases 下载 worker.js 和 0001_initial.sql，将 SQL 导入 D1，并将数据库绑定为 TG_BOT_DB。
+4. 将 Worker 源码替换为 worker.js；配置环境变量和 Secrets；添加每分钟 Cron（* * * * *）。
+5. 部署后通过带 Bearer 管理密钥的 POST /registerWebhook 注册 Webhook，管理员私聊发送 /start。
+
+详细的配置字段、控制台部署、Wrangler 部署、注册命令及验收流程见 [完整部署教程](docs/DEPLOY.md)。
+
+## 管理命令
+
+| 命令 | 用途 |
+| --- | --- |
+| /start、/settings、/help | 管理菜单 |
+| 引用用户消息回复 | 双向聊天 |
+| /block、/unblock、/checkblock | 引用消息管理黑名单 |
+| /trust、/untrust、/reset、/info | 引用消息管理信任和验证状态 |
+| /spam | 查看拦截记录 |
+| /release ID、/discard ID | 放行或丢弃 |
+| /stats | 待审核统计 |
+| /delivery | 查看异常投递任务 |
+
+## 隐私与限制
+
+真实 Token、管理员 UID、域名、数据库 ID 等配置不提交到仓库。D1 保存用户标识、消息映射、安全状态、待处理消息及拦截摘要；开启 CAS 后会向外部服务发送访客 UID。管理员可以读取访客发给机器人的内容，访客不会因此获得管理员私人账号。此服务不是端到端加密聊天。
+
+验证不能保证完全阻止自动化骚扰；风险规则可能误拦。验证前的消息需要重新发送；原消息删除或不可转发时可能无法补发。Telegram API 无严格 exactly-once 保证，结果不确定的投递需要人工核对；编辑撤回受 Telegram 限制。
+
+## 开发
+
+需要 Node.js 22+。执行 npm install、npm run check、npm test、npm run build。构建产物为 dist/worker.js。main 分支的 CI 通过后，若 package.json 版本尚未发布，将自动创建对应 GitHub Release；带预发布后缀的版本标记为 Pre-release。PR 仅测试和构建，不发布。
+
+## 许可证
+
+[MIT](LICENSE)。
