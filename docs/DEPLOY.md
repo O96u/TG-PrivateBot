@@ -132,11 +132,11 @@ npx wrangler deploy --config wrangler.local.toml
 
 聊天中发送 /start 会安装个人面板菜单按钮。面板仅显示当前账号状态，管理员入口需要服务端 Telegram 身份验证。验证弹窗和个人面板均展示来信礼仪及项目链接。若 Telegram SDK 或 Cloudflare 脚本无法联网，验证页会显示对应阶段的超时提示，不会跳过验证。
 
-Mini App 使用打包到同域 JS 的 @twa-dev/sdk 读取 Telegram 签名启动参数，无需运行时加载 telegram.org SDK。Turnstile 仍必须由客户端直接访问 challenges.cloudflare.com；若网络无法访问，管理员可切换图片验证，不自动放行。部分客户端的原生关闭和展开操作可能不支持，使用 Telegram 自带关闭按钮即可。
+Mini App 使用打包到同域 JS 的 @twa-dev/sdk 读取 Telegram 签名启动参数，无需运行时加载 telegram.org SDK。Turnstile 仍必须由客户端直接访问 challenges.cloudflare.com；若网络无法访问，管理员可切换图片验证，不自动放行。使用 Telegram SDK 的原生 close 方法关闭 Mini App；部分客户端如未响应，仍可使用 Telegram 自带关闭按钮。
 
-### 外部浏览器备用验证
+### Telegram Mini App 验证
 
-未验证用户可通过机器人消息的「浏览器验证（备用）」或小程序的「使用系统浏览器验证」打开普通浏览器。签名链接绑定用户和原挑战，最长 5 分钟有效，成功后挑战一次性消费；请勿转发链接。普通浏览器仍须连接 challenges.cloudflare.com。若两个入口均不可用，请由管理员选择图片验证。个人面板可请求新的验证入口。
+Turnstile 仅支持从 Telegram 小程序提交签名身份和验证 Token，不提供外部浏览器验证入口。110200 表示当前域名未获授权：在 /start 登录并检查运行状态，核对生效 Site Key 和验证域名，再到对应 Cloudflare Turnstile 小组件的主机名管理中添加该域名（不含协议或路径）。如需暂时恢复聊天，由管理员切换内置图片验证。
 
 ### 同域加载诊断
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.0-beta.14
+
+- 移除外部浏览器验证按钮、票据接口和相关实现，Turnstile 仅接受 Telegram 签名身份。
+- Mini App 同步初始化本地 Telegram SDK，关闭操作不再依赖异步身份状态；保留原生关闭事件回退。
+- 个人面板操作成功使用正常提示；Turnstile 110200 显示实际域名，初始化页显示生效 Site Key 和主机名。
+
+
 ## 1.0.0-beta.13
 
 - 重构验证页、个人面板与诊断页为共享 React 前端，使用 @twa-dev/sdk 和 @marsidev/react-turnstile。

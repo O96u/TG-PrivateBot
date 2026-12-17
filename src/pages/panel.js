@@ -18,7 +18,7 @@ export async function panelPage(request,env){
  if(body.action==='menu'){if(!admin)return json({},403);await menu(env,uid);return json({ok:true});}
  const s=await trustedState(env,uid),c=await settings(env);
  const needsVerification=!admin&&!s?.blocked&&!s?.trusted&&c.mode!=='off'&&!(Number(s?.verified_until)>Date.now());
- if(body.action==='verify'){if(!needsVerification||!s)return json({},403);if(c.mode==='picture')await promptPicture(env,uid);else await sendTurnstilePrompt(env,uid,c);return json({ok:true});}
+ if(body.action==='verify'){if(!needsVerification||!s)return json({},403);if(c.mode==='picture')await promptPicture(env,uid);else if(!await sendTurnstilePrompt(env,uid,c))return json({error:'验证暂不可用或请求过于频繁'},429);return json({ok:true});}
  if(body.action!=='status')return json({},400);
  return json({admin,needsVerification,message:admin?'管理员 · 已登录':s?.blocked?'当前无法联系管理员':s?.trusted||c.mode==='off'||Number(s?.verified_until)>Date.now()?'已通过验证，可以正常发送消息。':'尚未验证，请返回聊天完成安全验证。'});
 }

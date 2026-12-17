@@ -7,7 +7,6 @@ import {evidence,duplicateAd,normalizeText} from './security/antispam.js';
 import {verifyPage} from './pages/verify.js';
 import {miniappAsset} from './pages/miniapp.js';
 import {turnstileDiagnostics} from './pages/turnstile-test.js';
-import {readBrowserTicket,browserLink} from './security/browser-ticket.js';
 import {sendTurnstilePrompt} from './security/verification-prompt.js';
 import {promptPicture,pictureCallback} from './security/picture.js';
 import {enqueue,drain} from './queue.js';
@@ -133,14 +132,8 @@ export default {
         if(request.method!=='POST')return response('Method not allowed',405);
         if(!await rate(env,'verify-ip:'+(request.headers.get('CF-Connecting-IP')||'unknown'),30,60000))return response('Too many requests',429);
         const {initData,nonce,token,ticket,action}=await request.json();
-        if(action==='browser-ticket'){
-          const uid=await verifyInitData(initData,env.ENV_BOT_TOKEN);
-          if(!uid||typeof nonce!=='string'||!/^[a-f0-9]{32}$/.test(nonce)||await isBlocked(env,uid))return response('Forbidden',403);
-          const row=await env.TG_BOT_DB.prepare('SELECT nonce,expires FROM bot_challenges WHERE uid=? AND nonce=? AND expires>? AND attempts<5').bind(uid,nonce,Date.now()).first();
-          if(!row)return response('Invalid challenge',403);
-          return Response.json({url:await browserLink(env,uid,row)},{headers:{'Cache-Control':'no-store','Referrer-Policy':'no-referrer'}});
-        }
-        const uid=ticket?await readBrowserTicket(env,ticket,nonce):await verifyInitData(initData,env.ENV_BOT_TOKEN);
+        if(ticket!==undefined||action!==undefined)return response('Telegram Mini App only',403);
+        const uid=await verifyInitData(initData,env.ENV_BOT_TOKEN);
         if(!uid||typeof nonce!=='string'||!/^[a-f0-9]{32}$/.test(nonce)||await isBlocked(env,uid))return response('Forbidden',403);
         if(!await claimAttempt(env,uid,nonce))return response('Invalid challenge',403);
         if(!await verifyTurnstile(env,token,nonce))return response('Verification failed',403);

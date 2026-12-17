@@ -28,7 +28,7 @@ export async function startPage(request,env){
     const target=new URL('/endpoint',u.origin).href;
     const initialized=await databaseReady(env);
     steps.push(initialized?'✓ D1 数据表已初始化':'○ D1 尚未初始化');
-    if(initialized){const effective=await runtimeEnv(env);steps.push(turnstileAvailable(effective)?'✓ Turnstile 密钥完整（尚需实际验证）':'○ Turnstile 未完整配置');steps.push('配置来源：'+((env.TURNSTILE_SITE_KEY||env.TURNSTILE_SECRET_KEY)?'环境变量（整组优先）':'D1 网页设置'));steps.push('允许主机名应包含：'+u.hostname);}
+    if(initialized){const effective=await runtimeEnv(env);steps.push(turnstileAvailable(effective)?'✓ Turnstile 密钥完整（尚需实际验证）':'○ Turnstile 未完整配置');steps.push('配置来源：'+((env.TURNSTILE_SITE_KEY||env.TURNSTILE_SECRET_KEY)?'环境变量（整组优先）':'D1 网页设置'));steps.push('实际 Site Key：'+(effective.TURNSTILE_SITE_KEY||'未配置'));steps.push('验证域名：'+(effective.ENV_PUBLIC_URL?new URL(effective.ENV_PUBLIC_URL).hostname:u.hostname));steps.push('请在该 Site Key 对应的 Turnstile 小组件主机名管理中授权上述域名（110200）。');}
     const bot=await telegram(env,'getMe',{});
     steps.push('✓ Telegram Bot API 正常：@'+(bot.username||'unknown'));
     const info=await telegram(env,'getWebhookInfo',{});
