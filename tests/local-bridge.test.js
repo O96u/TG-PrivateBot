@@ -1,0 +1,2 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {verifyPage} from '../src/pages/verify.js';import {panelPage} from '../src/pages/panel.js';
+test('mini apps do not require remote Telegram SDK',async()=>{for(const r of [verifyPage({TURNSTILE_SITE_KEY:'key'},'a'.repeat(32)),await panelPage(new Request('https://example.com/panel'),{})]){const html=await r.text();assert.ok(!html.includes('telegram.org/js/telegram-web-app.js'));assert.match(html,/tgWebAppData/);assert.doesNotThrow(()=>new Function(html.match(/<script>([\s\S]*?)<\/script>/)[1]));}});

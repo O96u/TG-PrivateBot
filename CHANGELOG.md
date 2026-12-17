@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.0-beta.10
+
+- 移除验证页和个人面板对远程 Telegram SDK 的运行依赖，直接读取签名启动参数，仍由服务端校验。
+- Cloudflare 脚本失败单独提示，不再混淆 Telegram 和 Turnstile 加载错误。
+
+
 ## 1.0.0-beta.9
 
 - 修复 Telegram SDK 阻塞导致的无限加载，分阶段提示、超时和重试。

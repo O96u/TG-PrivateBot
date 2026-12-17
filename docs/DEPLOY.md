@@ -131,3 +131,5 @@ npx wrangler deploy --config wrangler.local.toml
 验证页会显示 Cloudflare 客户端错误码。110200 表示当前主机名未获授权，200500 表示 iframe 加载失败，请检查网络或代理。环境变量任一存在时整组优先，避免与 D1 密钥混用。若确实无法使用 Turnstile，管理员可主动切换图片验证，访客不能自行降级。保存成功不代表实际验证成功。
 
 聊天中发送 /start 会安装个人面板菜单按钮。面板仅显示当前账号状态，管理员入口需要服务端 Telegram 身份验证。验证弹窗和个人面板均展示来信礼仪及项目链接。若 Telegram SDK 或 Cloudflare 脚本无法联网，验证页会显示对应阶段的超时提示，不会跳过验证。
+
+Mini App 使用本地轻量桥接读取 Telegram 签名启动参数，无需加载 telegram.org SDK。Turnstile 仍必须由客户端直接访问 challenges.cloudflare.com；若网络无法访问，管理员可切换图片验证，不自动放行。部分客户端的原生关闭和展开操作可能不支持，使用 Telegram 自带关闭按钮即可。
