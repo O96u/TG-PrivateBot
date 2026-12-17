@@ -37,7 +37,7 @@ export async function answerPicture(env,uid,nonce,index,cfg){
  if(typeof nonce!=='string'||!/^[a-f0-9]{32}$/.test(nonce)||!Number.isInteger(index)||index<0||index>3)return 'expired';
  const key='picture:'+uid;const row=await env.TG_BOT_DB.prepare('SELECT v FROM bot_settings WHERE k=?').bind(key).first();if(!row)return 'expired';
  let c;try{c=JSON.parse(row.v);}catch{return 'expired';}
- if(c.nonce!==nonce||c.expires<=Date.now())return ack('题目已失效，请重新发送消息');
+ if(c.nonce!==nonce||c.expires<=Date.now())return 'expired';
  const correct=c.answer===index;
  if(correct){
  const now=Date.now();const results=await env.TG_BOT_DB.batch([env.TG_BOT_DB.prepare("UPDATE bot_users SET verified_until=? WHERE uid=? AND blocked=0 AND EXISTS (SELECT 1 FROM bot_settings WHERE k=? AND v=?)").bind(verificationUntil(cfg,now),uid,key,row.v),env.TG_BOT_DB.prepare('DELETE FROM bot_settings WHERE k=? AND v=?').bind(key,row.v)]);
