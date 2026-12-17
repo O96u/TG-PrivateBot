@@ -18,7 +18,7 @@ export async function claimAttempt(env,uid,nonce) {
 export async function approve(env,uid,nonce) {
   const now=Date.now();
   const result=await env.TG_BOT_DB.batch([
-    env.TG_BOT_DB.prepare('INSERT INTO bot_users(uid,verified_until,first_verified) SELECT uid,?,? FROM bot_challenges WHERE uid=? AND nonce=? AND expires>? AND NOT EXISTS (SELECT 1 FROM bot_users WHERE bot_users.uid=bot_challenges.uid AND blocked=1) ON CONFLICT(uid) DO UPDATE SET verified_until=excluded.verified_until').bind(now+30*DAY,now,uid,nonce,now),
+    env.TG_BOT_DB.prepare('INSERT INTO bot_users(uid,verified_until,first_verified) SELECT uid,?,? FROM bot_challenges WHERE uid=? AND nonce=? AND expires>? AND NOT EXISTS (SELECT 1 FROM bot_users WHERE bot_users.uid=bot_challenges.uid AND blocked=1) ON CONFLICT(uid) DO UPDATE SET verified_until=excluded.verified_until,first_verified=CASE WHEN bot_users.first_verified=0 THEN excluded.first_verified ELSE bot_users.first_verified END').bind(now+30*DAY,now,uid,nonce,now),
     env.TG_BOT_DB.prepare('DELETE FROM bot_challenges WHERE uid=? AND nonce=? AND expires>?').bind(uid,nonce,now)
   ]);
   return result[0].meta.changes>0 && result[1].meta.changes>0;

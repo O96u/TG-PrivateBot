@@ -1,0 +1,32 @@
+import {telegram} from './telegram.js';
+export function ready(env){return !!(env.ENV_BOT_TOKEN&&/^\d+$/.test(String(env.ENV_ADMIN_UID||''))&&env.TG_BOT_DB);}
+export function turnstileAvailable(env){try{return !!(env.TURNSTILE_SITE_KEY&&env.TURNSTILE_SECRET_KEY&&new URL(env.ENV_PUBLIC_URL).protocol==='https:');}catch{return false;}}
+export function turnstileRequested(env){return !!(env.TURNSTILE_SITE_KEY||env.TURNSTILE_SECRET_KEY);}
+async function get(env,k){return (await env.TG_BOT_DB.prepare('SELECT v FROM bot_settings WHERE k=?').bind(k).first())?.v;}
+export async function runtimeEnv(env){
+  const origin=env.ENV_PUBLIC_URL||await get(env,'runtime_origin');
+  return Object.assign(Object.create(env),{ENV_PUBLIC_URL:origin||''});
+}
+export async function webhookSecret(env,create=false){
+  if(env.ENV_BOT_SECRET)return env.ENV_BOT_SECRET;
+  let secret=await get(env,'runtime_webhook_secret');
+  if(!secret&&create){
+    const candidate=crypto.randomUUID().replaceAll('-','')+crypto.randomUUID().replaceAll('-','');
+    await env.TG_BOT_DB.prepare("INSERT OR IGNORE INTO bot_settings(k,v) VALUES('runtime_webhook_secret',?)").bind(candidate).run();
+    secret=await get(env,'runtime_webhook_secret');
+  }
+  return secret;
+}
+// Bootstrap must prove possession of the existing bot token (or configured control token).
+// Never register a webhook based solely on an anonymous request or its Host header.
+export function authorized(env,request){
+  const header=request.headers.get('Authorization')||'';
+  return header==='Bearer '+(env.ENV_CONTROL_TOKEN||env.ENV_BOT_TOKEN);
+}
+export async function register(env,request){
+  const u=new URL(env.ENV_PUBLIC_URL||request.url);
+  if(u.protocol!=='https:'||u.username||u.password)throw Error('HTTPS origin required');
+  const secret=await webhookSecret(env,true);
+  await telegram(env,'setWebhook',{url:new URL('/endpoint',u.origin).href,secret_token:secret,allowed_updates:['message','edited_message','callback_query'],max_connections:1});
+  await env.TG_BOT_DB.prepare("INSERT INTO bot_settings(k,v) VALUES('runtime_origin',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v").bind(u.origin).run();
+}

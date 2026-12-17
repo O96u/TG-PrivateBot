@@ -8,9 +8,10 @@ import {verifyPage} from './pages/verify.js';
 import {enqueue,drain} from './queue.js';
 import {settings,menu,callback} from './admin-menu.js';
 import {deliverOnce} from './delivery.js';
+import {ready,runtimeEnv,webhookSecret,authorized,register} from './runtime.js';
 const response=(body,status=200)=>new Response(body,{status,headers:{'Cache-Control':'no-store'}});
 const send=(env,chat_id,text,extra={})=>telegram(env,'sendMessage',{chat_id,text,...extra});
-function ready(env){try{return !!(env.ENV_BOT_TOKEN&&env.ENV_BOT_SECRET&&env.ENV_ADMIN_UID&&env.TG_BOT_DB&&env.TURNSTILE_SITE_KEY&&env.TURNSTILE_SECRET_KEY&&new URL(env.ENV_PUBLIC_URL).protocol==='https:');}catch{return false;}}
+
 async function deliver(env,uid,message_id,key='guest:'+uid+':'+message_id){
   const admin=String(env.ENV_ADMIN_UID);
   await deliverOnce(env,key,'forwardMessage',{chat_id:admin,from_chat_id:uid,message_id},uid,message_id);
@@ -64,16 +65,18 @@ async function adminMessage(env,m,admin){
 async function guest(env,m,uid){
   if(await isBlocked(env,uid))return;
   if(!await rate(env,'guest:'+uid,15,60000))return;
+  await env.TG_BOT_DB.prepare('INSERT OR IGNORE INTO bot_users(uid,verified_until,first_verified) VALUES(?,0,?)').bind(uid,Date.now()).run();
   const s=await trustedState(env,uid);
   const cfg=await settings(env);
   if(!s?.trusted && cfg.cas && await casListed(env,uid)){await hold(env,uid,m,'cas');return;}
-  if(!s?.trusted && !(Number(s?.verified_until)>Date.now())){
+  if(!s?.trusted && cfg.turnstile && !(Number(s?.verified_until)>Date.now())){
+    if(!cfg.turnstileAvailable){if(await rate(env,'prompt:'+uid,2,60000))await send(env,uid,'安全验证暂不可用，请稍后再试。');return;}
     if(!await rate(env,'prompt:'+uid,2,60000))return;
     const c=await challenge(env,uid);
     const url=new URL('/verify',env.ENV_PUBLIC_URL);url.searchParams.set('nonce',c.nonce);
     return send(env,uid,'请先完成安全验证，之后重新发送你的消息。',{reply_markup:{inline_keyboard:[[{text:'开始安全验证',web_app:{url:url.href}}]]}});
   }
-  if(m.text==='/start')return send(env,uid,'验证已通过，请发送消息。');
+  if(m.text==='/start')return send(env,uid,cfg.turnstile?'验证已通过，请发送消息。':'欢迎，请发送消息与管理员联系。');
   if(!s?.trusted){const e=evidence(m);const repeated=await duplicateAd(env,uid,m);if((cfg.probation && Date.now()-s.first_verified<DAY && e.link)||e.promotion||repeated){await hold(env,uid,m,'content_risk');return;}}
   if(!s.introduced){
     await deliverOnce(env,'profile:'+uid,'sendMessage',{chat_id:String(env.ENV_ADMIN_UID),text:'新用户资料\n昵称：'+[m.from.first_name,m.from.last_name].filter(Boolean).join(' ')+'\nUID：'+uid,reply_markup:{inline_keyboard:[[{text:'拉黑',callback_data:'block:'+uid},{text:'信任',callback_data:'trust:'+uid}]]}},uid,null);
@@ -96,7 +99,8 @@ async function processUpdate(env,update){
       return;
     }
     const s=await trustedState(env,uid);
-    if(map.results.length&&(s?.trusted||Number(s?.verified_until)>Date.now()))await deliver(env,uid,m.message_id,'edit:'+update.update_id);
+    const cfg=await settings(env);
+    if(map.results.length&&(!cfg.turnstile||s?.trusted||Number(s?.verified_until)>Date.now()))await deliver(env,uid,m.message_id,'edit:'+update.update_id);
     return;
   }
   if(uid===admin)await adminMessage(env,m,admin);else await guest(env,m,uid);
@@ -106,12 +110,16 @@ export default {
     const url=new URL(request.url),path=url.pathname;
     if(path==='/endpoint'){
       if(request.method!=='POST')return response('Method not allowed',405);
-      if(!env.ENV_BOT_SECRET||request.headers.get('X-Telegram-Bot-Api-Secret-Token')!==env.ENV_BOT_SECRET)return response('Forbidden',403);
+      const supplied=request.headers.get('X-Telegram-Bot-Api-Secret-Token');
+      if(!supplied||(env.ENV_BOT_SECRET&&supplied!==env.ENV_BOT_SECRET))return response('Forbidden',403);
     }
     if(!['/endpoint','/verify','/registerWebhook','/unRegisterWebhook'].includes(path))return response('Not found',404);
     if(!ready(env))return response('Not configured',503);
     try{
+      if(path==='/endpoint'){const secret=await webhookSecret(env);if(!secret||request.headers.get('X-Telegram-Bot-Api-Secret-Token')!==secret)return response('Forbidden',403);}
+      env=await runtimeEnv(env);
       if(path==='/verify'){
+        const cfg=await settings(env);if(!cfg.turnstile||!cfg.turnstileAvailable)return response('Verification unavailable',503);
         if(request.method==='GET')return verifyPage(env,url.searchParams.get('nonce')||'');
         if(request.method!=='POST')return response('Method not allowed',405);
         if(!await rate(env,'verify-ip:'+(request.headers.get('CF-Connecting-IP')||'unknown'),30,60000))return response('Too many requests',429);
@@ -126,8 +134,8 @@ export default {
       }
       if(path!=='/endpoint'){
         if(request.method!=='POST')return response('Method not allowed',405);
-        if(!env.ENV_CONTROL_TOKEN||request.headers.get('Authorization')!=='Bearer '+env.ENV_CONTROL_TOKEN)return response('Forbidden',403);
-        await telegram(env,path==='/registerWebhook'?'setWebhook':'deleteWebhook',path==='/registerWebhook'?{url:new URL('/endpoint',env.ENV_PUBLIC_URL).href,secret_token:env.ENV_BOT_SECRET,allowed_updates:['message','edited_message','callback_query'],max_connections:1}:{drop_pending_updates:false});
+        if(!authorized(env,request))return response('Forbidden',403);
+        if(path==='/registerWebhook')await register(env,request);else await telegram(env,'deleteWebhook',{drop_pending_updates:false});
         return response('OK');
       }
       const update=await request.json();
@@ -138,6 +146,8 @@ export default {
     }catch{return response('Processing failed',500);}
   },
   async scheduled(event,env){
+    if(!ready(env))return;
+    env=await runtimeEnv(env);
     await drain(env,processUpdate);
     if(new Date().getUTCHours()!==3||new Date().getUTCMinutes()!==0)return;
     const now=Date.now();

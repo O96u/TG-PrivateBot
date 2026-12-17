@@ -3,7 +3,6 @@ export function hasExternalLink(m) {
   return [...(m.entities||[]),...(m.caption_entities||[])].some(e=>['url','text_link','mention'].includes(e.type)) || /(?:https?:\/\/|www\.|t\.me\/|telegram\.me\/|[\p{L}\d-]+\.(?:com|net|org|xyz|top|io|cn|me)\b)/iu.test(text);
 }
 export async function casListed(env,uid) {
-  if(env.ENABLE_CAS!=='true') return false;
   try {
     const cached=await env.TG_BOT_DB.prepare('SELECT listed FROM bot_cas WHERE uid=? AND expires>?').bind(uid,Date.now()).first();
     if(cached) return !!cached.listed;

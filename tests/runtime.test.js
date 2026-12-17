@@ -1,0 +1,5 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {ready,authorized,turnstileAvailable,turnstileRequested} from '../src/runtime.js';import {settings} from '../src/admin-menu.js';
+const env={ENV_BOT_TOKEN:'test',ENV_ADMIN_UID:'123',TG_BOT_DB:{prepare:()=>({all:async()=>({results:[]})})}};
+test('minimal startup and disabled verification',async()=>{assert.equal(ready(env),true);assert.equal((await settings(env)).turnstile,false);assert.equal((await settings(env)).cas,false);});
+test('partial keys request verification but unavailable',async()=>{const e={...env,TURNSTILE_SITE_KEY:'test'};assert.equal(turnstileRequested(e),true);assert.equal(turnstileAvailable(e),false);assert.equal((await settings(e)).turnstile,true);});
+test('bootstrap requires credential',()=>{const req=t=>new Request('https://example.com/registerWebhook',{headers:{Authorization:'Bearer '+t}});assert.equal(authorized(env,req('wrong')),false);assert.equal(authorized(env,req('test')),true);assert.equal(authorized({...env,ENV_CONTROL_TOKEN:'other'},req('test')),false);});
