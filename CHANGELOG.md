@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.0-beta.9
+
+- 修复 Telegram SDK 阻塞导致的无限加载，分阶段提示、超时和重试。
+- 新增聊天底部个人面板，使用 Telegram 签名鉴权。
+- 小程序增加来信礼仪及 GitHub 项目链接。
+
+
 ## 1.0.0-beta.8
 
 - 重做移动端 Turnstile 验证页，适配 Telegram 主题，支持错误码、重试与加载超时提示。

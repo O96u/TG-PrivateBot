@@ -11,6 +11,7 @@ import {settings,menu,callback,consumeAdminInput,rememberUser,moderate,verificat
 import {deliverOnce} from './delivery.js';
 import {ready,runtimeEnv,webhookSecret,authorized,register} from './runtime.js';
 import {startPage} from './pages/start.js';
+import {panelPage,installPanel} from './pages/panel.js';
 import {initializeDatabase} from './schema.js';
 const response=(body,status=200)=>new Response(body,{status,headers:{'Cache-Control':'no-store'}});
 const send=(env,chat_id,text,extra={})=>telegram(env,'sendMessage',{chat_id,text,...extra});
@@ -99,6 +100,7 @@ async function processUpdate(env,update){
     if(map.results.length&&(cfg.mode==='off'||s?.trusted||Number(s?.verified_until)>Date.now()))await deliver(env,uid,m.message_id,'edit:'+update.update_id);
     return;
   }
+  if(/^\/start(?:@\w+)?(?:\s|$)/.test((m.text||'').trim())){try{await installPanel(env,uid);}catch{}}
   if(uid===admin)await adminMessage(env,m,admin);else await guest(env,m,uid);
 }
 export default {
@@ -111,7 +113,7 @@ export default {
       const supplied=request.headers.get('X-Telegram-Bot-Api-Secret-Token');
       if(!supplied||(env.ENV_BOT_SECRET&&supplied!==env.ENV_BOT_SECRET))return response('Forbidden',403);
     }
-    if(!['/endpoint','/verify','/registerWebhook','/unRegisterWebhook'].includes(path))return response('Not found',404);
+    if(!['/endpoint','/verify','/panel','/registerWebhook','/unRegisterWebhook'].includes(path))return response('Not found',404);
     if(!ready(env))return response('Not configured',503);
     try{
       if(path==='/registerWebhook'||path==='/unRegisterWebhook'){
@@ -122,6 +124,7 @@ export default {
       }
       if(path==='/endpoint'){const secret=await webhookSecret(env);if(!secret||request.headers.get('X-Telegram-Bot-Api-Secret-Token')!==secret)return response('Forbidden',403);}
       env=await runtimeEnv(env);
+      if(path==='/panel')return await panelPage(request,env);
       if(path==='/verify'){
         const cfg=await settings(env);if(!cfg.turnstile||!cfg.turnstileAvailable)return response('Verification unavailable',503);
         if(request.method==='GET')return verifyPage(env,url.searchParams.get('nonce')||'');
