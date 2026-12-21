@@ -28,10 +28,32 @@ export function parseFeed(xml){
   return posts.sort((a,b)=>a.id-b.id);
 }
 
+export function parsePage(html){
+  const posts=new Map();
+  for(const [,num,body] of html.matchAll(/<a\b[^>]*\shref=["'](?:https:\/\/www\.nodeseek\.com)?\/post-(\d+)-1["'][^>]*>([\s\S]*?)<\/a>/gi)){
+    const title=decode(body.replace(/<[^>]*>/g,'').trim());
+    const id=Number(num);
+    if(title&&Number.isSafeInteger(id)&&!posts.has(id))posts.set(id,{id,title});
+  }
+  if(!posts.size)throw new Error('Invalid page');
+  return [...posts.values()].sort((a,b)=>a.id-b.id);
+}
+
 async function feed(){
-  const res=await fetch('https://rss.nodeseek.com/',{signal:AbortSignal.timeout(8000)});
-  if(!res.ok)throw new Error('NodeSeek HTTP '+res.status);
-  return parseFeed(await res.text());
+  const errors=[];
+  for(const [source,url,parse] of [
+    ['RSS','https://rss.nodeseek.com/',parseFeed],
+    ['首页','https://www.nodeseek.com/',parsePage]
+  ]){
+    try{
+      const res=await fetch(url,{signal:AbortSignal.timeout(5000),headers:{Accept:'application/rss+xml, application/xml, text/html, */*'}});
+      if(!res.ok){errors.push(source+' HTTP '+res.status);continue;}
+      const body=await res.text();
+      try{return {posts:parse(body),source};}
+      catch{errors.push(source+' 无有效帖子');}
+    }catch(e){errors.push(source+(e.name==='TimeoutError'?' 超时':' 连接失败'));}
+  }
+  return {error:errors.join('，')};
 }
 
 export async function watchCommand(env,text){
@@ -40,7 +62,7 @@ export async function watchCommand(env,text){
   const arg=text.replace(/^\/ns(?:@\w+)?/i,'').trim();
   if(!arg){
     const cfg=await read(db);
-    return reply('NodeSeek 监听：'+(cfg?.words.join('、')||'已关闭')+'\n设置或替换：/ns surge, VPS\n关闭：/ns off');
+    return reply('NodeSeek 监听：'+(cfg?.words.join('、')||'已关闭')+(cfg?'\n'+(cfg.status||'等待检查'):'')+'\n设置或替换：/ns surge, VPS\n关闭：/ns off');
   }
   if(arg.toLowerCase()==='off'){
     await db.prepare('DELETE FROM bot_settings WHERE k=?').bind(key).run();
@@ -48,10 +70,11 @@ export async function watchCommand(env,text){
   }
   const words=[...new Set(arg.split(/[,，、\n]/).map(w=>w.trim().toLowerCase()).filter(Boolean))];
   if(!words.length||words.length>30||words.some(w=>w.length>80))return reply('请输入 1 至 30 个关键词，每个最多 80 字符，用逗号分隔。');
-  let last;
-  try{last=(await feed()).at(-1).id;}
-  catch{return reply('无法读取 NodeSeek RSS，设置未变，请稍后重试。');}
-  await db.prepare('INSERT OR REPLACE INTO bot_settings(k,v) VALUES(?,?)').bind(key,JSON.stringify({words,last})).run();
+  const {posts,source,error}=await feed();
+  const last=posts?.at(-1).id??null;
+  const status=error||source+' 正常';
+  await db.prepare('INSERT OR REPLACE INTO bot_settings(k,v) VALUES(?,?)').bind(key,JSON.stringify({words,last,status})).run();
+  if(error)return reply('已保存：'+words.join('、')+'\n'+error+'。每分钟自动重试，首次成功后开始监听。');
   return reply('每分钟检查 NodeSeek 新帖，标题包含任一关键词时推送：'+words.join('、'));
 }
 
@@ -59,9 +82,16 @@ export async function pollNodeSeek(env){
   const db=env.TG_BOT_DB;
   const cfg=await read(db);
   if(!cfg)return;
-  const posts=await feed();
+  async function save(last,status){
+    if(last===cfg.last&&status===cfg.status)return;
+    await db.prepare('UPDATE bot_settings SET v=? WHERE k=? AND v=?')
+      .bind(JSON.stringify({...cfg,last,status}),key,JSON.stringify(cfg)).run();
+  }
+  const {posts,source,error}=await feed();
+  if(error)return save(cfg.last,error+'，自动重试中');
+  const status=source+' 正常';
   const last=posts.at(-1).id;
-  if(last<=cfg.last)return;
+  if(cfg.last===null||last<=cfg.last)return save(cfg.last??last,status);
   for(const {id,title} of posts){
     if(id<=cfg.last||!cfg.words.some(w=>title.toLowerCase().includes(w)))continue;
     try{
@@ -73,6 +103,5 @@ export async function pollNodeSeek(env){
       console.warn('NodeSeek delivery requires review',id);
     }
   }
-  await db.prepare('UPDATE bot_settings SET v=? WHERE k=? AND v=?')
-    .bind(JSON.stringify({...cfg,last}),key,JSON.stringify(cfg)).run();
+  await save(last,status);
 }
