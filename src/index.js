@@ -1,4 +1,4 @@
-import {star,pollNodeSeek} from './nodeseek.js';
+import {subscriptionsPanel,pollNodeSeek} from './nodeseek.js';
 import {telegram} from './telegram.js';
 import {isBlocked,setBlock,getMap} from './database.js';
 import {verifyInitData} from './security/init-data.js';
@@ -87,7 +87,7 @@ async function guest(env,m,uid,replay=false){
 }
 export async function processUpdate(env,update,{replay=false}={}){
   const admin=String(env.ENV_ADMIN_UID);
-  if(update.callback_query){const q=update.callback_query;if(String(q.from?.id)===admin&&String(q.message?.chat?.id)===admin)await (q.data?.startsWith('star:')?star(env,'',q):callback(env,q));else if(String(q.data||'').startsWith('pic:'))await pictureCallback(env,q,await settings(env));return;}
+  if(update.callback_query){const q=update.callback_query;if(String(q.from?.id)===admin&&String(q.message?.chat?.id)===admin)await (/^(sub|star):/.test(q.data)?subscriptionsPanel(env,'',q):callback(env,q));else if(String(q.data||'').startsWith('pic:'))await pictureCallback(env,q,await settings(env));return;}
   const m=update.message||update.edited_message;
   if(m?.chat?.type!=='private'||!m.from||m.from.is_bot||String(m.from.id)!==String(m.chat.id))return;
   const uid=String(m.from.id);
@@ -110,7 +110,7 @@ export async function processUpdate(env,update,{replay=false}={}){
   if(uid===admin&&m.text&&m.reply_to_message?.from?.is_bot&&String(m.reply_to_message.from.id)===env.ENV_BOT_TOKEN.split(':')[0]){
     const prompt=m.reply_to_message.text;
     if(prompt==='⭐ 添加关键词（逗号分隔）'||prompt==='⭐ 删除关键词（逗号分隔）')
-      return star(env,(prompt.includes('删除')?'del ':'add ')+m.text);
+      return subscriptionsPanel(env,(prompt.includes('删除')?'del ':'add ')+m.text);
   }
   if(uid===admin)return adminMessage(env,m,admin);return guest(env,m,uid,replay);
 }

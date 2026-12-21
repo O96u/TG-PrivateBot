@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
-import {star,parseTopics,webSubscriptions,pollNodeSeek,parseFeed} from '../src/nodeseek.js';
+import {subscriptionsPanel,parseTopics,webSubscriptions,pollNodeSeek,parseFeed} from '../src/nodeseek.js';
 
 test('NodeSeek subscription, filtering, cursor and opt out',async t=>{
   const db=new DatabaseSync(':memory:');
@@ -41,7 +41,7 @@ test('NodeSeek subscription, filtering, cursor and opt out',async t=>{
   page+='<a href="/post-11-1"><span>Surge new</span></a>';
   await pollNodeSeek(env);
   assert.match(sent.at(-1).text,/Surge new/);
-  await star(env);
+  await subscriptionsPanel(env);
   assert.match(sent.at(-1).text,/首页 正常/);
   db.close();
 });
@@ -69,8 +69,8 @@ test('old configuration, shared words and independent progress',async t=>{
     sent.push(JSON.parse(opts.body));
     return Response.json({ok:true,result:{message_id:sent.length}});
   });
-  await star(env,'surge');
-  await star(env,'',{data:'star:all',id:'1',message:{message_id:2}});
+  await subscriptionsPanel(env,'surge');
+  await subscriptionsPanel(env,'',{data:'sub:all',id:'1',message:{message_id:2}});
   await pollNodeSeek(env);
   id++;
   await pollNodeSeek(env);
@@ -80,7 +80,7 @@ test('old configuration, shared words and independent progress',async t=>{
   assert.equal(cfg.states.v2.last,8);
   assert.deepEqual(cfg.words,['old','surge']);
   assert.equal(sent.filter(m=>m.text?.includes('🔔')).length,1);
-  await star(env,'del old');
+  await subscriptionsPanel(env,'del old');
   assert.doesNotMatch(sent.at(-1).text,/old/);
   db.close();
 });
@@ -117,4 +117,27 @@ test('admin ordinary messages and retired commands do not open menus',async t=>{
     await processUpdate(env,{message:{text,chat:{type:'private',id:42},from:{id:42}}});
   }
   assert.equal(network.mock.callCount(),0);
+});
+
+test('current and legacy subscription buttons return to main menu in place',async t=>{
+  const {processUpdate}=await import('../src/index.js');
+  const stmt={bind:()=>stmt,first:()=>({n:0}),all:()=>({results:[]}),run:()=>{}};
+  const env={ENV_ADMIN_UID:'42',TG_BOT_DB:{prepare:()=>stmt}};
+  const edits=[];
+  t.mock.method(globalThis,'fetch',async(url,opts)=>{
+    if(url.endsWith('/editMessageText'))edits.push(JSON.parse(opts.body));
+    return Response.json({ok:true,result:true});
+  });
+  const click=(data,reply_markup)=>processUpdate(env,{callback_query:{id:'q',from:{id:42},data,message:{chat:{id:42,type:'private'},message_id:9,reply_markup}}});
+  for(const data of ['sub:open','star:open']){
+    await click(data,{inline_keyboard:[[{text:'⭐ 新帖订阅',callback_data:data}]]});
+    const panel=edits.at(-1);
+    assert.equal(panel.message_id,9);
+    const keys=panel.reply_markup.inline_keyboard.flat();
+    assert.ok(keys.some(b=>b.callback_data==='sub:ns'));
+    assert.ok(keys.every(b=>!b.callback_data.startsWith('star:')));
+    await click(keys.find(b=>b.text.includes('返回主菜单')).callback_data,panel.reply_markup);
+    assert.equal(edits.at(-1).message_id,9);
+    assert.ok(edits.at(-1).reply_markup.inline_keyboard.flat().some(b=>b.callback_data==='sub:open'));
+  }
 });

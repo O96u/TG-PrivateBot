@@ -114,14 +114,14 @@ function config(raw){
   return {words:raw.words,active:['ns'],states:{ns:{last:raw.last,status:raw.status}}};
 }
 const split=s=>[...new Set(s.toLowerCase().split(/[,，、\n]/).map(w=>w.trim()).filter(Boolean))];
-const button=(text,action)=>({text,callback_data:'star:'+action});
-export async function star(env,input='',q=null){
+const button=(text,action)=>({text,callback_data:'sub:'+action});
+export async function subscriptionsPanel(env,input='',q=null){
   const db=env.TG_BOT_DB;
   const cfg=config(await read(db));
   const chat_id=env.ENV_ADMIN_UID;
   const reply=text=>telegram(env,'sendMessage',{chat_id,text});
-  const action=q?.data.slice(5);
-  if(action==='open'&&!q.message?.reply_markup?.inline_keyboard?.flat().some(b=>b.callback_data==='star:open'&&b.text==='⭐ 新帖订阅'))
+  const action=q?.data.split(':')[1];
+  if(action==='open'&&!q.message?.reply_markup?.inline_keyboard?.flat().some(b=>b.callback_data===q.data&&b.text==='⭐ 新帖订阅'))
     return telegram(env,'answerCallbackQuery',{callback_query_id:q.id,text:'请从主菜单的「⭐ 新帖订阅」进入。'});
   if(q)await telegram(env,'answerCallbackQuery',{callback_query_id:q.id});
   if(action==='add'||action==='del'){
@@ -149,10 +149,10 @@ export async function star(env,input='',q=null){
   const lines=cfg.active.map(id=>sites[id][0]+' · '+(cfg.states[id]?.status||'等待首次检查'));
   const text=['⭐ 新帖订阅   '+cfg.active.length+'/6','', '🔎 '+(cfg.words.join('  ·  ')||'请添加关键词'),'',
     !cfg.active.length?'请选择站点':!cfg.words.length?'添加关键词后开始检查':lines.join('\n'),'','每分钟检查标题，命中任一关键词即推送。'].join('\n');
-  const inline_keyboard=[rows.slice(0,2),rows.slice(2,4),rows.slice(4),[button('全选','all'),button('暂停全部','none')],[button('＋ 添加关键词','add'),button('－ 删除关键词','del')],[button('刷新状态','show')]];
+  const inline_keyboard=[rows.slice(0,2),rows.slice(2,4),rows.slice(4),[button('全选','all'),button('暂停全部','none')],[button('＋ 添加关键词','add'),button('－ 删除关键词','del')],[button('刷新状态','show')],[{text:'↩️ 返回主菜单',callback_data:'menu'}]];
   const message_id=q?.message.message_id;
   if(message_id&&q.message.text===text&&JSON.stringify(q.message.reply_markup?.inline_keyboard)===JSON.stringify(inline_keyboard))return;
-  return telegram(env,message_id&&action!=='open'?'editMessageText':'sendMessage',{chat_id,...(message_id&&action!=='open'?{message_id}:{}),text,reply_markup:{inline_keyboard}});
+  return telegram(env,message_id?'editMessageText':'sendMessage',{chat_id,...(message_id?{message_id}:{}),text,reply_markup:{inline_keyboard}});
 }
 
 async function checkSite(env,cfg,id){
