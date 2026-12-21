@@ -1,3 +1,4 @@
+import {watchCommand,pollNodeSeek} from './nodeseek.js';
 import {telegram} from './telegram.js';
 import {isBlocked,setBlock,getMap} from './database.js';
 import {verifyInitData} from './security/init-data.js';
@@ -106,6 +107,7 @@ async function processUpdate(env,update,{replay=false}={}){
     return;
   }
   if(/^\/start(?:@\w+)?(?:\s|$)/.test((m.text||'').trim())){try{await installPanel(env,uid);}catch{}}
+  if(uid===admin&&/^\/ns(?:@\w+)?(?:\s|$)/i.test(m.text||''))return watchCommand(env,m.text);
   if(uid===admin)return adminMessage(env,m,admin);return guest(env,m,uid,replay);
 }
 export default {
@@ -158,7 +160,7 @@ export default {
   async scheduled(event,env){
     if(!ready(env))return;
     env=await runtimeEnv(env);
-    await drain(env,processUpdate);
+    await Promise.all([drain(env,processUpdate),pollNodeSeek(env).catch(e=>console.warn('NodeSeek poll failed',e.name))]);
     if(new Date().getUTCHours()!==3||new Date().getUTCMinutes()!==0)return;
     const now=Date.now();
     await env.TG_BOT_DB.batch([
