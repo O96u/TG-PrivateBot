@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
-import {watchCommand,pollNodeSeek,parseFeed} from '../src/nodeseek.js';
+import {star,parseTopics,watchCommand,pollNodeSeek,parseFeed} from '../src/nodeseek.js';
 
 test('NodeSeek subscription, filtering, cursor and opt out',async t=>{
   const db=new DatabaseSync(':memory:');
@@ -26,7 +26,8 @@ test('NodeSeek subscription, filtering, cursor and opt out',async t=>{
   titles.push('surge');
   await pollNodeSeek(env);
   assert.equal(sent.length,4);
-  assert.match(sent[1].text,/SuRGe 拼车\n.*post-3-1/);
+  assert.match(sent[1].text,/SuRGe 拼车/);
+  assert.match(sent[1].reply_markup.inline_keyboard[0][0].url,/post-3-1/);
   assert.match(sent[2].text,/拼车 & test/);
   assert.throws(()=>parseFeed('<html/>'));
   offline=true;
@@ -41,5 +42,44 @@ test('NodeSeek subscription, filtering, cursor and opt out',async t=>{
   assert.match(sent.at(-1).text,/Surge new/);
   await watchCommand(env,'/ns');
   assert.match(sent.at(-1).text,/首页 正常/);
+  db.close();
+});
+test('site formats and host filtering',()=>{
+  for(const [site,href] of [['sb','/t/42/'],['let','https://lowendtalk.com/discussion/42/test'],['nl','/t/topic/42'],['ld','/t/foo/42'],['v2','/t/42#reply2']]){
+    assert.deepEqual(parseTopics(site,'<a href="'+href+'">A &amp; B</a>'),[{id:42,title:'A & B'}]);
+  }
+  assert.throws(()=>parseTopics('sb','<a href="https://example.org/t/42/">Other</a>'));
+  assert.equal(parseTopics('ld',JSON.stringify({topic_list:{topics:[{id:11,title:'topic'}]}}))[0].id,11);
+});
+
+test('old configuration, shared words and independent progress',async t=>{
+  const db=new DatabaseSync(':memory:');
+  db.exec('CREATE TABLE bot_settings(k TEXT PRIMARY KEY,v TEXT); CREATE TABLE bot_delivery(k TEXT PRIMARY KEY,status TEXT,created INTEGER,result_id INTEGER)');
+  db.prepare('INSERT INTO bot_settings VALUES(?,?)').run('nodeseek:watch',JSON.stringify({words:['old'],last:12}));
+  const env={ENV_ADMIN_UID:'42',TG_BOT_DB:{
+    prepare:sql=>({bind:(...args)=>({first:()=>db.prepare(sql).get(...args),run:()=>db.prepare(sql).run(...args)})}),
+    batch:rows=>rows.map(r=>r.run())
+  }};
+  const sent=[];
+  let id=7;
+  t.mock.method(globalThis,'fetch',async(url,opts)=>{
+    if(url.includes('v2ex.com'))return Response.json([{id,title:'Surge'}]);
+    if(!url.includes('api.telegram.org'))return new Response('',{status:503});
+    sent.push(JSON.parse(opts.body));
+    return Response.json({ok:true,result:{message_id:sent.length}});
+  });
+  await star(env,'surge');
+  await star(env,'',{data:'star:all',id:'1',message:{message_id:2}});
+  await pollNodeSeek(env);
+  id++;
+  await pollNodeSeek(env);
+  await pollNodeSeek(env);
+  const cfg=JSON.parse(db.prepare('SELECT v FROM bot_settings').get().v);
+  assert.equal(cfg.states.ns.last,12);
+  assert.equal(cfg.states.v2.last,8);
+  assert.deepEqual(cfg.words,['old','surge']);
+  assert.equal(sent.filter(m=>m.text?.includes('🔔')).length,1);
+  await star(env,'del old');
+  assert.doesNotMatch(sent.at(-1).text,/old/);
   db.close();
 });

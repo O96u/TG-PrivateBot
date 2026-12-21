@@ -28,7 +28,7 @@ async function screen(env,admin,text,rows,messageId){
 }
 export async function menu(env,admin,messageId){
  const c=await settings(env),r=await db(env).prepare("SELECT COUNT(*) n FROM bot_hold WHERE status='held'").first();
- return screen(env,admin,'TG-PrivateBot\n\n人机验证：'+modeName(c)+'\n广告防护：'+(c.ad?'开启':'关闭')+'\n待审核消息：'+r.n+' 条\n\n引用访客消息即可回复。',[[button('👥 用户管理','users'),button('📥 拦截箱','holds:0')],[button('⚙️ 系统设置','settings'),button('📖 使用帮助','help')],[button('刷新','menu')]],messageId);
+ return screen(env,admin,'TG-PrivateBot\n\n人机验证：'+modeName(c)+'\n广告防护：'+(c.ad?'开启':'关闭')+'\n待审核消息：'+r.n+' 条\n\n引用访客消息即可回复。',[[button('👥 用户管理','users'),button('📥 拦截箱','holds:0')],[button('⚙️ 系统设置','settings'),button('📖 使用帮助','help')],[button('⭐ 新帖订阅','star:open')],[button('刷新','menu')]],messageId);
 }
 async function userHome(env,show){
  const r=await db(env).prepare('SELECT COUNT(*) n,COALESCE(SUM(blocked),0) blocked,COALESCE(SUM(trusted),0) trusted,COALESCE(SUM(verified_until>?),0) verified FROM bot_users').bind(Date.now()).first();
