@@ -121,6 +121,8 @@ export async function star(env,input='',q=null){
   const chat_id=env.ENV_ADMIN_UID;
   const reply=text=>telegram(env,'sendMessage',{chat_id,text});
   const action=q?.data.slice(5);
+  if(action==='open'&&!q.message?.reply_markup?.inline_keyboard?.flat().some(b=>b.callback_data==='star:open'&&b.text==='⭐ 新帖订阅'))
+    return telegram(env,'answerCallbackQuery',{callback_query_id:q.id,text:'请从主菜单的「⭐ 新帖订阅」进入。'});
   if(q)await telegram(env,'answerCallbackQuery',{callback_query_id:q.id});
   if(action==='add'||action==='del'){
     return telegram(env,'sendMessage',{chat_id,text:action==='add'?'⭐ 添加关键词（逗号分隔）':'⭐ 删除关键词（逗号分隔）',reply_markup:{force_reply:true,selective:false}});
@@ -146,34 +148,11 @@ export async function star(env,input='',q=null){
   const rows=ids.map(id=>button((cfg.active.includes(id)?'✅ ':'▫️ ')+sites[id][0],id));
   const lines=cfg.active.map(id=>sites[id][0]+' · '+(cfg.states[id]?.status||'等待首次检查'));
   const text=['⭐ 新帖订阅   '+cfg.active.length+'/6','', '🔎 '+(cfg.words.join('  ·  ')||'请添加关键词'),'',
-    !cfg.active.length?'请选择站点':!cfg.words.length?'添加关键词后开始检查':lines.join('\n'),'','每分钟检查标题，命中任一关键词即推送。','直接添加：/star surge, 拼车'].join('\n');
+    !cfg.active.length?'请选择站点':!cfg.words.length?'添加关键词后开始检查':lines.join('\n'),'','每分钟检查标题，命中任一关键词即推送。'].join('\n');
   const inline_keyboard=[rows.slice(0,2),rows.slice(2,4),rows.slice(4),[button('全选','all'),button('暂停全部','none')],[button('＋ 添加关键词','add'),button('－ 删除关键词','del')],[button('刷新状态','show')]];
   const message_id=q?.message.message_id;
   if(message_id&&q.message.text===text&&JSON.stringify(q.message.reply_markup?.inline_keyboard)===JSON.stringify(inline_keyboard))return;
   return telegram(env,message_id&&action!=='open'?'editMessageText':'sendMessage',{chat_id,...(message_id&&action!=='open'?{message_id}:{}),text,reply_markup:{inline_keyboard}});
-}
-
-export async function watchCommand(env,text){
-  const db=env.TG_BOT_DB;
-  const reply=text=>telegram(env,'sendMessage',{chat_id:env.ENV_ADMIN_UID,text});
-  const arg=text.replace(/^\/ns(?:@\w+)?/i,'').trim();
-  const cfg=config(await read(db));
-  if(!arg)return star(env);
-  if(arg.toLowerCase()==='off'){
-    cfg.active=cfg.active.filter(id=>id!=='ns');
-    delete cfg.states.ns;
-    await db.prepare('INSERT OR REPLACE INTO bot_settings(k,v) VALUES(?,?)').bind(key,JSON.stringify(cfg)).run();
-    return reply('已关闭 NodeSeek 监听');
-  }
-  const words=split(arg);
-  if(!words.length||words.length>30||words.some(w=>w.length>80))return reply('请输入 1 至 30 个关键词，每个最多 80 字符。');
-  if(cfg.active.some(id=>id!=='ns'))return reply('正在使用多站订阅，请用 /star 管理共享关键词。');
-  const {posts,source,error}=await feed();
-  cfg.active=['ns'];
-  cfg.words=words;
-  cfg.states.ns={last:posts?.at(-1).id??null,status:error||source+' 正常'};
-  await db.prepare('INSERT OR REPLACE INTO bot_settings(k,v) VALUES(?,?)').bind(key,JSON.stringify(cfg)).run();
-  return reply('已保存：'+words.join('、')+'\n'+(error?error+'。每分钟重试。':'NodeSeek 监听已开启。')+'\n/star 管理多站订阅');
 }
 
 async function checkSite(env,cfg,id){
@@ -191,7 +170,7 @@ async function checkSite(env,cfg,id){
     try{
       await deliverOnce(env,(id==='ns'?'nodeseek':id)+':'+post.id,'sendMessage',{
       chat_id:env.ENV_ADMIN_UID,text,link_preview_options:{is_disabled:true},
-      reply_markup:{inline_keyboard:[[{text:'阅读原帖 ↗',url},button('管理订阅','open')]]}
+      reply_markup:{inline_keyboard:[[{text:'阅读原帖 ↗',url}]]}
     });
     }catch(e){
       if(!(e instanceof TelegramError)||e.retryable)throw e;

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
-import {star,parseTopics,watchCommand,pollNodeSeek,parseFeed} from '../src/nodeseek.js';
+import {star,parseTopics,webSubscriptions,pollNodeSeek,parseFeed} from '../src/nodeseek.js';
 
 test('NodeSeek subscription, filtering, cursor and opt out',async t=>{
   const db=new DatabaseSync(':memory:');
@@ -18,29 +18,30 @@ test('NodeSeek subscription, filtering, cursor and opt out',async t=>{
     sent.push(JSON.parse(opts.body));
     return Response.json({ok:true,result:{message_id:sent.length}});
   });
-  await watchCommand(env,'/ns surge，拼车');
+  const set=active=>webSubscriptions(env,{action:'subscriptions-save',active,keywords:'surge，拼车'});
+  await set(['ns']);
+  await pollNodeSeek(env);
   titles.push('other','<![CDATA[SuRGe 拼车]]>','拼车 &amp; test');
   await pollNodeSeek(env);
   await pollNodeSeek(env);
-  await watchCommand(env,'/ns off');
+  await set([]);
   titles.push('surge');
   await pollNodeSeek(env);
-  assert.equal(sent.length,4);
-  assert.match(sent[1].text,/SuRGe 拼车/);
-  assert.match(sent[1].reply_markup.inline_keyboard[0][0].url,/post-3-1/);
-  assert.match(sent[2].text,/拼车 & test/);
+  assert.equal(sent.length,2);
+  assert.match(sent[0].text,/SuRGe 拼车/);
+  assert.match(sent[0].reply_markup.inline_keyboard[0][0].url,/post-3-1/);
+  assert.match(sent[1].text,/拼车 & test/);
   assert.throws(()=>parseFeed('<html/>'));
   offline=true;
-  await watchCommand(env,'/ns surge');
-  assert.match(sent.at(-1).text,/已保存.*surge/);
+  await set(['ns']);
   await pollNodeSeek(env);
   page='<a href="/post-10-1">surge old</a>';
   await pollNodeSeek(env);
-  assert.equal(sent.length,5);
+  assert.equal(sent.length,2);
   page+='<a href="/post-11-1"><span>Surge new</span></a>';
   await pollNodeSeek(env);
   assert.match(sent.at(-1).text,/Surge new/);
-  await watchCommand(env,'/ns');
+  await star(env);
   assert.match(sent.at(-1).text,/首页 正常/);
   db.close();
 });
@@ -106,4 +107,14 @@ test('web /start authenticates, validates and shares subscription settings',asyn
   assert.deepEqual(data.words,['surge','拼车']);
   assert.deepEqual(JSON.parse(db.prepare('SELECT v FROM bot_settings').get().v).active,save.active);
   db.close();
+});
+
+test('admin ordinary messages and retired commands do not open menus',async t=>{
+  const {processUpdate}=await import('../src/index.js');
+  const env={ENV_ADMIN_UID:'42',TG_BOT_DB:{prepare:()=>({bind:()=>({first:()=>null})})}};
+  const network=t.mock.method(globalThis,'fetch',async()=>Response.json({ok:true,result:{}}));
+  for(const text of ['123','456','你好','/star','/star surge','/ns','/sub',undefined]){
+    await processUpdate(env,{message:{text,chat:{type:'private',id:42},from:{id:42}}});
+  }
+  assert.equal(network.mock.callCount(),0);
 });

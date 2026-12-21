@@ -1,4 +1,4 @@
-import {star,watchCommand,pollNodeSeek} from './nodeseek.js';
+import {star,pollNodeSeek} from './nodeseek.js';
 import {telegram} from './telegram.js';
 import {isBlocked,setBlock,getMap} from './database.js';
 import {verifyInitData} from './security/init-data.js';
@@ -44,7 +44,7 @@ async function adminMessage(env,m,admin){
     const row=await env.TG_BOT_DB.prepare("SELECT COUNT(*) n FROM bot_hold WHERE status='held'").first();
     return send(env,admin,'待审核：'+row.n);
   }
-  if(!m.reply_to_message)return menu(env,admin);
+  if(!m.reply_to_message)return;
   const uid=await getMap(env,m.reply_to_message.message_id);
   if(!uid)return send(env,admin,'未找到用户映射。');
   if(cmd==='/block'||cmd==='/unblock'){await setBlock(env,uid,cmd==='/block');return send(env,admin,'已更新拉黑状态。');}
@@ -85,7 +85,7 @@ async function guest(env,m,uid,replay=false){
   await deliver(env,uid,m.message_id);
   if(replay)await send(env,uid,'✅ 验证通过，首条来信已发送，请耐心等待回复。').catch(()=>{});
 }
-async function processUpdate(env,update,{replay=false}={}){
+export async function processUpdate(env,update,{replay=false}={}){
   const admin=String(env.ENV_ADMIN_UID);
   if(update.callback_query){const q=update.callback_query;if(String(q.from?.id)===admin&&String(q.message?.chat?.id)===admin)await (q.data?.startsWith('star:')?star(env,'',q):callback(env,q));else if(String(q.data||'').startsWith('pic:'))await pictureCallback(env,q,await settings(env));return;}
   const m=update.message||update.edited_message;
@@ -107,13 +107,11 @@ async function processUpdate(env,update,{replay=false}={}){
     return;
   }
   if(/^\/start(?:@\w+)?(?:\s|$)/.test((m.text||'').trim())){try{await installPanel(env,uid);}catch{}}
-  if(uid===admin&&/^\/star(?:@\w+)?(?:\s|$)/i.test(m.text||''))return star(env,m.text.replace(/^\/star(?:@\w+)?/i,'').trim());
   if(uid===admin&&m.text&&m.reply_to_message?.from?.is_bot&&String(m.reply_to_message.from.id)===env.ENV_BOT_TOKEN.split(':')[0]){
     const prompt=m.reply_to_message.text;
     if(prompt==='⭐ 添加关键词（逗号分隔）'||prompt==='⭐ 删除关键词（逗号分隔）')
       return star(env,(prompt.includes('删除')?'del ':'add ')+m.text);
   }
-  if(uid===admin&&/^\/ns(?:@\w+)?(?:\s|$)/i.test(m.text||''))return watchCommand(env,m.text);
   if(uid===admin)return adminMessage(env,m,admin);return guest(env,m,uid,replay);
 }
 export default {
