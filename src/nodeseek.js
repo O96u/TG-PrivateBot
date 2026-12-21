@@ -215,3 +215,23 @@ export async function pollNodeSeek(env){
   const after=JSON.stringify(cfg);
   if(after!==before)await db.prepare('UPDATE bot_settings SET v=? WHERE k=? AND v=?').bind(after,key,before).run();
 }
+
+export async function webSubscriptions(env,body){
+  const db=env.TG_BOT_DB;
+  const cfg=config(await read(db));
+  if(body.action==='subscriptions-save'){
+    const {active,keywords}=body;
+    if(!Array.isArray(active)||!active.every(id=>ids.includes(id))||typeof keywords!=='string')
+      return {error:'站点或关键词格式错误'};
+    const words=split(keywords);
+    if(words.length>30||words.some(w=>w.length>80))return {error:'最多 30 个关键词，每个最多 80 字符。'};
+    cfg.words=words;
+    cfg.active=ids.filter(id=>active.includes(id));
+    for(const id of ids)if(!words.length||!cfg.active.includes(id))delete cfg.states[id];
+    await db.prepare('INSERT OR REPLACE INTO bot_settings(k,v) VALUES(?,?)').bind(key,JSON.stringify(cfg)).run();
+  }
+  return {words:cfg.words,sites:ids.map(id=>({
+    id,name:sites[id][0],enabled:cfg.active.includes(id),
+    status:!cfg.active.includes(id)?'未启用':!cfg.words.length?'等待关键词':cfg.states[id]?.status||'等待首次检查'
+  }))};
+}

@@ -83,3 +83,27 @@ test('old configuration, shared words and independent progress',async t=>{
   assert.doesNotMatch(sent.at(-1).text,/old/);
   db.close();
 });
+
+test('web /start authenticates, validates and shares subscription settings',async()=>{
+  const {startPage}=await import('../src/pages/start.js');
+  const db=new DatabaseSync(':memory:');
+  db.exec('CREATE TABLE bot_settings(k TEXT PRIMARY KEY,v TEXT)');
+  const env={ENV_BOT_TOKEN:'test',ENV_ADMIN_UID:'42',TG_BOT_DB:{
+    prepare:sql=>({bind:(...args)=>({first:()=>db.prepare(sql).get(...args),run:()=>db.prepare(sql).run(...args)})})
+  }};
+  const url='https://example.org/start';
+  const html=await (await startPage(new Request(url),env)).text();
+  assert.match(html,/多站新帖订阅/);
+  new Function(html.match(/<script>([\s\S]+?)<\/script>/)[1]);
+  const post=(body,token='test')=>startPage(new Request(url,{method:'POST',headers:{Authorization:'Bearer '+token},body:JSON.stringify(body)}),env);
+  const save={action:'subscriptions-save',active:['ns','ld'],keywords:'Surge，surge\n拼车'};
+  assert.equal((await post(save,'wrong')).status,403);
+  assert.equal((await post({...save,active:['other']})).status,400);
+  assert.equal((await post(save)).status,200);
+  const data=await (await post({action:'subscriptions'})).json();
+  assert.equal(data.sites.length,6);
+  assert.deepEqual(data.sites.filter(s=>s.enabled).map(s=>s.id),save.active);
+  assert.deepEqual(data.words,['surge','拼车']);
+  assert.deepEqual(JSON.parse(db.prepare('SELECT v FROM bot_settings').get().v).active,save.active);
+  db.close();
+});
